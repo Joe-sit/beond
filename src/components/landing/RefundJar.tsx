@@ -1,8 +1,8 @@
-import { Suspense, useEffect, useState } from "react";
+import { memo, Suspense, useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { ContactShadows, OrbitControls } from "@react-three/drei";
 import { Physics } from "@react-three/rapier";
-import JarGlass, { JarColliders, Coin, JAR_H } from "../home2/Jar3D";
+import JarGlass, { JarColliders, Coin, JAR_H, preloadLogo } from "../home2/Jar3D";
 import { getIssuerLogoUrl } from "../../lib/issuerLogo";
 
 /**
@@ -11,28 +11,46 @@ import { getIssuerLogoUrl } from "../../lib/issuerLogo";
  * The same jar the dashboard uses, so this is the product rather than a drawing
  * of it. Two things are deliberate:
  *
- *   - It is only mounted while its scene is on screen. The landing already runs
- *     a WebGL renderer for the 3D device, and a second one that lives for the
- *     whole page is how a browser starts dropping contexts.
- *   - Coins stop at CAP. Physics with an unbounded pile is a scroll-length
- *     stress test the visitor never asked for.
+ *   - It is created early and idle (see RefundBeats) and only *runs* while its
+ *     beat is on screen: `active` switches the render loop between "always"
+ *     and "demand". "demand" draws the first frame and then nothing, so the
+ *     shaders are compiled long before the reader arrives, and an idle jar
+ *     costs no GPU or physics steps.
+ *   - Coins stop at CAP, and only drop while active. Physics with an unbounded
+ *     pile is a scroll-length stress test the visitor never asked for.
  */
 
 const ISSUERS = ["GULF", "CPALL", "SIRI", "BTSG", "PTT", "SCB", "BRI", "ORI"];
 const CAP = 10;
 const EVERY = 620; // ms between drops
 
-export default function RefundJar() {
+function RefundJar({ active = true }: { active?: boolean }) {
   const [n, setN] = useState(0);
 
+  // The jar is created in idle time; fetch its coins' logos then too, so a
+  // landing coin never waits on the network.
   useEffect(() => {
-    if (n >= CAP) return;
+    for (const t of ISSUERS) preloadLogo(getIssuerLogoUrl(t));
+  }, []);
+
+  useEffect(() => {
+    if (!active || n >= CAP) return;
     const t = setTimeout(() => setN((v) => v + 1), EVERY);
     return () => clearTimeout(t);
-  }, [n]);
+  }, [n, active]);
 
   return (
-    <Canvas orthographic camera={{ position: [5, 5, 5], zoom: 73 }} className="h-full! w-full!">
+    <Canvas
+      orthographic
+      camera={{ position: [5, 5, 5], zoom: 73 }}
+      frameloop={active ? "always" : "demand"}
+      dpr={[1, 1.5]}
+      // No re-measure when a scroll stops — see HeroScreen3D. This canvas
+      // takes no pointer input either.
+      resize={{ scroll: false }}
+      style={{ pointerEvents: "none" }}
+      className="h-full! w-full!"
+    >
       {/* Flat, even 2.5D lighting: strong ambient + one soft key for the toon step. */}
       <ambientLight intensity={0.9} />
       <directionalLight position={[3, 5, 4]} intensity={0.9} />
@@ -60,3 +78,8 @@ export default function RefundJar() {
     </Canvas>
   );
 }
+
+// Memoised: the closing scene re-renders when its folder beat switches on and
+// off, and without this every such re-render reconciled the whole r3f tree —
+// jar, physics world and coins — for a prop that had not changed.
+export default memo(RefundJar);

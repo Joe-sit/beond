@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import Folder3D from "../home2/Folder3D";
 import PaperFly from "../home2/PaperFly";
@@ -28,21 +28,54 @@ const FLY_AT = 400;
 const SHUT_AT = FLY_AT + 3000;
 const LOOP_AT = SHUT_AT + 1900;
 
-export default function SlipsIntoFolder({ scale = 0.72 }: { scale?: number }) {
-  const [run, setRun] = useState(0); // remounting PaperFly is what replays it
-  const [phase, setPhase] = useState(0); // 0 folder only → 1 slips flying
-  const [closed, setClosed] = useState(false);
+export default function SlipsIntoFolder({
+  scale = 0.72,
+  playing = true,
+}: {
+  scale?: number;
+  /** Run the loop. Off, the folder sits shut with its slips parked off-stage
+   *  and nothing animating — so the page can build it ahead of time without
+   *  paying for it on screen. */
+  playing?: boolean;
+}) {
+  // The slips are built once and replayed, never rebuilt. The dashboard's
+  // overlay plays PaperFly a single time, so it mounts it to start the flight;
+  // looping that here meant tearing down and rebuilding five 3D sheets every
+  // five seconds, each rebuild a stall while the reader watched. Now PaperFly
+  // mounts with the folder and each run restarts its CSS animations in place
+  // through the Web Animations API.
+  const flight = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
 
-  useEffect(() => {
-    const t1 = setTimeout(() => setPhase(1), FLY_AT);
-    const t2 = setTimeout(() => setClosed(true), SHUT_AT);
-    const t3 = setTimeout(() => {
-      setPhase(0);
-      setClosed(false);
-      setRun((r) => r + 1);
-    }, LOOP_AT);
-    return () => { [t1, t2, t3].forEach(clearTimeout); };
-  }, [run]);
+  const animations = () => flight.current?.getAnimations({ subtree: true }) ?? [];
+
+  useLayoutEffect(() => {
+    // Mounted ahead of time: hold every sheet at its first keyframe (off-stage)
+    // until the loop is asked to run.
+    if (!playing) {
+      animations().forEach((a) => a.pause());
+      setOpen(false);
+      return;
+    }
+    const timers: number[] = [];
+    const run = () => {
+      animations().forEach((a) => {
+        a.cancel();
+        a.play();
+      });
+      setOpen(true);
+      timers.push(window.setTimeout(() => setOpen(false), SHUT_AT - FLY_AT));
+      timers.push(window.setTimeout(run, LOOP_AT - FLY_AT + FLY_AT));
+    };
+    timers.push(window.setTimeout(run, FLY_AT));
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, [playing]);
+
+  // The folder halves only change when their own props do, so switching the
+  // loop on or off never rebuilds the two Folder3D trees.
+  const sheet = useMemo(() => <Folder3D scale={scale} rx={8} ry={-28} part="sheet" blank />, [scale]);
+  const cover = useMemo(() => <Folder3D scale={scale} rx={8} ry={-28} part="cover" open={open} />, [scale, open]);
+  const slips = useMemo(() => <PaperFly play slips={SLIPS} left="50%" top="18%" />, []);
 
   return (
     // Clipped: the slips start ~800px out, and in the dashboard's full-screen
@@ -51,7 +84,8 @@ export default function SlipsIntoFolder({ scale = 0.72 }: { scale?: number }) {
     // fly into.
     <div className="pointer-events-none relative h-full w-full overflow-hidden">
       {/* Same three layers as the dashboard's overlay: sheet (back), the flying
-          slips (middle until the cover shuts, then behind it), cover (front). */}
+          slips (in front while the cover is open, behind it once it shuts),
+          cover (front). */}
       <div className="absolute inset-0">
         <motion.div
           className="absolute z-0"
@@ -60,11 +94,11 @@ export default function SlipsIntoFolder({ scale = 0.72 }: { scale?: number }) {
           initial={{ opacity: 0 }}
           transition={{ duration: 0.5, delay: 0.2 }}
         >
-          <Folder3D scale={scale} rx={8} ry={-28} part="sheet" blank />
+          {sheet}
         </motion.div>
 
-        <div className="absolute inset-0" style={{ zIndex: closed ? 1 : 3 }}>
-          <PaperFly key={run} play={phase >= 1} slips={SLIPS} left="50%" top="18%" />
+        <div ref={flight} className="absolute inset-0" style={{ zIndex: open ? 3 : 1 }}>
+          {slips}
         </div>
 
         <motion.div
@@ -74,7 +108,7 @@ export default function SlipsIntoFolder({ scale = 0.72 }: { scale?: number }) {
           initial={{ opacity: 0 }}
           transition={{ duration: 0.5, delay: 0.2 }}
         >
-          <Folder3D scale={scale} rx={8} ry={-28} part="cover" open={phase >= 1 && !closed} />
+          {cover}
         </motion.div>
       </div>
     </div>

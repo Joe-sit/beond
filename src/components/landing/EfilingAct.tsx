@@ -9,7 +9,7 @@
  * button is pressed, then each payer's four values are typed into the form in
  * the order the extension writes them.
  */
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useIsDesktop } from "../../lib/useIsDesktop";
 import {
   motion,
@@ -135,6 +135,31 @@ export default function EfilingAct() {
   // With motion off the whole act is simply shown finished.
   const p = useTransform(raw, (v) => (reduce ? 1 : v));
 
+  // Pinned, the act has exactly one screen to live in. On a short laptop
+  // (1280×720) the heading and the browser window run past it, so the heading
+  // was cut off at the top and the third payer at the bottom. Scale the block
+  // down until it fits rather than letting the screen crop it. Measured from
+  // offsetHeight, which a transform does not change, so the scale never feeds
+  // back into its own measurement.
+  const fitRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(1);
+  useLayoutEffect(() => {
+    const el = fitRef.current;
+    if (!pinned || !el) {
+      setFit(1);
+      return;
+    }
+    const measure = () => setFit(Math.min(1, (window.innerHeight - 56) / el.offsetHeight));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [pinned]);
+
   const panelX = useTransform(p, (v) => `${(1 - Math.min(1, v / PANEL_IN)) * 120}%`);
   const panelOpacity = useTransform(p, (v) => Math.min(1, v / PANEL_IN));
   const pressed = useTransform(p, (v) => (v >= FILL_FROM - 0.04 && v < FILL_FROM + 0.03 ? 1 : 0));
@@ -158,7 +183,11 @@ export default function EfilingAct() {
       style={{ height: pinned ? "320svh" : undefined }}
     >
       <div className={`${pinned ? "sticky top-0 h-svh justify-center py-10" : "py-16"} flex flex-col px-5 lg:px-12`}>
-        <div className="mx-auto w-full max-w-[1160px]">
+        <div
+          ref={fitRef}
+          className="mx-auto w-full max-w-[1160px]"
+          style={fit < 1 ? { transform: `scale(${fit})` } : undefined}
+        >
           <h2 className="text-[clamp(1.75rem,3.4vw,3rem)] leading-tight font-medium text-[#2F3C6B]">
             ยื่นภาษีคืน โดยไม่ต้องพิมพ์เอง
           </h2>

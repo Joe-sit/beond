@@ -1,10 +1,36 @@
 <!doctype html>
-<html lang="en">
+<html lang="th">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>beond | Bring Your Bonds Beyond</title>
+    <!-- The public face of the site: what search shows, and what LINE, Facebook
+         and X draw when someone pastes the link. Crawlers for link previews do
+         not run JavaScript, so these have to be here rather than set by React.
+         /learn pages update description and canonical in place when they mount
+         (Learn.tsx, useDocumentHead) and restore them on the way out. -->
+    <meta
+      name="description"
+      content="beond ช่วยนักลงทุนหุ้นกู้ขอคืนภาษีดอกเบี้ยที่ถูกหักไว้ 15% — ส่งใบ 50 ทวิผ่าน LINE ระบบอ่าน ตรวจกับกรมพัฒนาธุรกิจการค้า และสรุปยอดพร้อมกรอกลง e-Filing ให้ ใช้ฟรี"
+    />
+    <meta name="theme-color" content="#779BC6" />
+    <link rel="canonical" href="https://beond-dashboard.vercel.app/" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="beond" />
+    <meta property="og:locale" content="th_TH" />
+    <meta property="og:url" content="https://beond-dashboard.vercel.app/" />
+    <meta property="og:title" content="beond — ขอคืนภาษีดอกเบี้ยหุ้นกู้ แค่ส่งสลิปผ่าน LINE" />
+    <meta
+      property="og:description"
+      content="ส่งใบ 50 ทวิเข้าแชท beond อ่านและตรวจให้ทุกใบ สรุปยอดภาษีที่ถูกหักทั้งปี พร้อมกรอกลง e-Filing ให้ตอนยื่น ภ.ง.ด.90 ใช้ฟรี"
+    />
+    <meta property="og:image" content="https://beond-dashboard.vercel.app/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="beond — เพิ่มผลตอบแทนหุ้นกู้ ส่งสลิปผ่าน LINE และยื่นขอภาษีคืนปีหน้า" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

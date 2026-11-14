@@ -1,4 +1,6 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useEffect, useRef, useState } from "react";
+import Lenis from "lenis";
+import "lenis/dist/lenis.css";
 import {
   motion,
   useMotionTemplate,
@@ -9,12 +11,12 @@ import {
   useTransform,
   type MotionValue,
 } from "motion/react";
-import { IconArrowUp, IconChevronDown } from "@tabler/icons-react";
+import { IconArrowUp } from "@tabler/icons-react";
 import wordmark from "../../assets/landing-logo.svg?raw";
 import lineIcon from "../../assets/landing-line-icon.png";
 import clouds from "../../assets/landing/hero-clouds.svg";
-import dashboardWide from "../../assets/landing/story/dashboard-wide.png";
-import dashboardPhone from "../../assets/landing/story/dashboard-phone.png";
+import dashboardWide from "../../assets/landing/story/dashboard-wide.webp";
+import dashboardPhone from "../../assets/landing/story/dashboard-phone.webp";
 import SlipsIntoFolder from "./SlipsIntoFolder";
 import { useIsDesktop } from "../../lib/useIsDesktop";
 import BentoFeatures from "./BentoFeatures";
@@ -33,10 +35,12 @@ interface Props {
   notice?: string;
 }
 
-/** The scroll-told story: one headline + one screen per beat (Figma 1652:4779). */
-/** Where support mail lands, and where the extension will be listed. */
+/** Where support mail lands. */
 const SUPPORT_EMAIL = "beond.support@gmail.com";
-const CHROME_STORE_URL = "https://chromewebstore.google.com/";
+/** The extension's Chrome Web Store listing — null until it is published, and
+ *  until then the footer points at the e-Filing section on this page instead
+ *  of at the store's front page. Keep in step with BentoFeatures. */
+const CHROME_STORE_URL: string | null = null;
 
 /** Entrance for the hero's text: up and in, on a long ease-out. */
 const RISE = {
@@ -90,6 +94,26 @@ const SCENES = [
 const SCENE_SCROLL = [1.4, 1.4, 1.6, 3.2] as const;
 const STORY_VH = SCENE_SCROLL.reduce((sum, n) => sum + n, 0);
 
+/** The share of the story's scroll over which the sky opens from a capsule to
+ *  the full width. */
+const SKY_OPEN = 0.07;
+
+/**
+ * Scene copy with the phrases that must not break kept whole. "e-Filing" broke
+ * at its hyphen on a 360px phone, leaving "e-" at the end of one line.
+ */
+function keepWhole(text: string) {
+  return text.split(/(e-Filing|50 ทวิ)/).map((part, i) =>
+    i % 2 ? (
+      <span key={i} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
 /** Where a scene starts and ends, as a fraction of the story's own scroll. */
 function sceneBounds(index: number): [number, number] {
   let start = 0;
@@ -117,6 +141,39 @@ function evenSceneProgress(v: number): number {
 }
 
 /**
+ * The page's smooth scroll, while the landing is mounted.
+ *
+ * A mouse wheel moves the page in 100px notches, and everything on this page
+ * is driven by scroll position — so every notch was a jump in the device, the
+ * scenes and the bento, however smooth each animation was on its own. Lenis
+ * eases the wheel into a continuous glide that the scroll-linked motion then
+ * follows. Wheel only: touch keeps the browser's own momentum, which is
+ * already smooth and which people's thumbs expect. Off entirely under
+ * prefers-reduced-motion, and torn down when the landing unmounts so the app
+ * behind the login scrolls natively.
+ */
+let lenis: Lenis | null = null;
+
+function useSmoothScroll(reduce: boolean) {
+  useEffect(() => {
+    if (reduce) return;
+    const l = new Lenis({ autoRaf: true, lerp: 0.1, smoothWheel: true, syncTouch: false, anchors: true });
+    lenis = l;
+    return () => {
+      l.destroy();
+      if (lenis === l) lenis = null;
+    };
+  }, [reduce]);
+}
+
+/** Back to the top, through Lenis when it is driving the scroll — a native
+ *  smooth scroll fights it and stutters. */
+function scrollToTop(reduce: boolean) {
+  if (lenis) lenis.scrollTo(0);
+  else window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+}
+
+/**
  * Public landing page (Figma 1446:5601 + storyboard 1652:4779).
  *
  * Three movements: a hero whose product screen lifts out of a 3D tilt as the
@@ -127,6 +184,7 @@ function evenSceneProgress(v: number): number {
  */
 export default function LandingPage({ onLogin, notice }: Props) {
   const reduce = useReducedMotion();
+  useSmoothScroll(!!reduce);
   const heroRef = useRef<HTMLElement>(null);
   const storyRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -150,19 +208,6 @@ export default function LandingPage({ onLogin, notice }: Props) {
   // spread while the device and the copy travel the full distance over them.
   const cloudY = useTransform(heroEase, [0, 1], ["0%", "26%"]);
   const cloudScale = useTransform(heroEase, [0, 1], [1, 1.18]);
-  // Nav hides on the way down and comes back the moment the page moves up.
-  // `hidden` only flips on a direction change, so this is a handful of state
-  // updates per gesture, not one per scroll event.
-  const { scrollY } = useScroll();
-  const [navHidden, setNavHidden] = useState(false);
-  // Back-to-top only earns its place once the page is a screen deep.
-  const [atTop, setAtTop] = useState(true);
-  useMotionValueEvent(scrollY, "change", (y) => {
-    const prev = scrollY.getPrevious() ?? 0;
-    if (y > prev && y > 140) setNavHidden(true);
-    else if (y < prev) setNavHidden(false);
-    setAtTop(y < window.innerHeight * 0.9);
-  });
 
   // Story: scenes get SCENE_SCROLL viewports each.
   const { scrollYProgress: storyP } = useScroll({
@@ -180,9 +225,22 @@ export default function LandingPage({ onLogin, notice }: Props) {
   });
   // The story's sky arrives as a capsule and widens into a full-bleed
   // background over the first stretch of its scroll.
-  const skyWidth = useTransform(storyP, [0, 0.12], ["34%", "100%"]);
-  const skyRadiusPx = useTransform(storyP, [0, 0.12], [280, 0]);
+  // Over the first 7% of the story: long enough to read as the sky opening,
+  // short enough that it is full width before scene one's copy has settled —
+  // at 12% it was still opening while the reader was reading, with grey bands
+  // either side of the text.
+  const skyWidth = useTransform(storyP, [0, SKY_OPEN], ["34%", "100%"]);
+  const skyRadiusPx = useTransform(storyP, [0, SKY_OPEN], [280, 0]);
   const skyRadius = useMotionTemplate`${skyRadiusPx}px ${skyRadiusPx}px 0px 0px`;
+  // The scene layer is clipped to the sky while the sky is still a capsule.
+  // Scene one's headline arrives before the capsule has filled the width, and
+  // unclipped its white letters ran off the blue onto the page grey, where
+  // they vanished. Clipped, the copy is revealed as the sky opens. "none" once
+  // it is full width, so nothing is clipped (or composited) after that.
+  const stageClip = useTransform(storyP, (v) => {
+    const side = 33 * (1 - Math.min(1, v / SKY_OPEN));
+    return side < 0.05 ? "none" : `inset(0 ${side}% 0 ${side}%)`;
+  });
 
   // The outline headline follows the solid copy, but has to be gone by the time
   // the story starts — it sits in the shared stage, which outlives the hero.
@@ -208,40 +266,9 @@ export default function LandingPage({ onLogin, notice }: Props) {
         </p>
       )}
 
-      {/* Floating nav pill — the same shape at every width. */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-50 px-4 pt-4 lg:px-10 lg:pt-6">
-        <motion.nav
-          initial={reduce ? false : { opacity: 0, y: -18 }}
-          animate={{ opacity: navHidden ? 0 : 1, y: navHidden ? -110 : 0 }}
-          transition={{
-            duration: navHidden ? 0.28 : 0.45,
-            ease: [0.22, 1, 0.36, 1],
-          }}
-          className="pointer-events-auto mx-auto flex max-w-[1360px] items-center justify-between rounded-full bg-white px-5 py-3 lg:px-7 lg:py-4"
-        >
-          {/* The wordmark paints itself with `--fill-0`, which defaults to white
-              — invisible on the white pill. Inline the SVG so the variable can
-              be set. */}
-          <span
-            className="block h-5 w-auto shrink-0 lg:h-6 [&_svg]:h-full [&_svg]:w-auto"
-            style={{ ["--fill-0" as string]: "#43507F" }}
-            aria-label="beond"
-            dangerouslySetInnerHTML={{ __html: wordmark }}
-          />
-          <div className="flex items-center gap-2">
-            <button className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-[#43507F] transition hover:bg-black/5">
-              TH <IconChevronDown size={16} />
-            </button>
-            <button
-              onClick={onLogin}
-              className="flex items-center gap-2 rounded-full bg-[#06C755] px-5 py-2.5 text-sm font-medium text-white transition hover:brightness-95"
-            >
-              <img src={lineIcon} alt="" className="size-5 rounded-md" />
-              เข้าสู่ระบบ
-            </button>
-          </div>
-        </motion.nav>
-      </header>
+      {/* Floating nav pill — the same shape at every width. Its own
+          component, so the page itself never re-renders on scroll. */}
+      <LandingNav onLogin={onLogin} reduce={!!reduce} />
 
       {/* ── Hero + story share one 3D device ─────────────────────────────
           The canvas lives here rather than inside the hero, so the same
@@ -414,7 +441,10 @@ export default function LandingPage({ onLogin, notice }: Props) {
             // its white headline ended up on near-white.
             className="absolute inset-y-0 left-1/2 -translate-x-1/2 bg-[linear-gradient(180deg,#8FAED2_0%,#9CB6D6_86%,#F0F2F5_100%)] max-lg:w-full"
           />
-          <div className="relative sticky top-0 h-svh overflow-hidden">
+          <motion.div
+            style={reduce ? undefined : { clipPath: stageClip }}
+            className="relative sticky top-0 h-svh overflow-hidden"
+          >
             {/* Art for the scenes the device has handed over to. */}
             {SCENES.map((s, n) => (
               <SceneArt
@@ -440,7 +470,7 @@ export default function LandingPage({ onLogin, notice }: Props) {
                 ))}
               </div>
             </div>
-          </div>
+          </motion.div>
         </div>
       </div>
 
@@ -471,46 +501,36 @@ export default function LandingPage({ onLogin, notice }: Props) {
         </button>
       </section>
 
-      {/* Back to top. The landing is a long scroll and the nav hides on the
-          way down, so this is the only way back up without a gesture. */}
-      <motion.button
-        type="button"
-        onClick={() =>
-          window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" })
-        }
-        initial={false}
-        animate={{
-          opacity: atTop ? 0 : 1,
-          y: atTop ? 16 : 0,
-          pointerEvents: atTop ? "none" : "auto",
-        }}
-        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-        aria-label="กลับขึ้นด้านบน"
-        className="fixed right-5 bottom-5 z-50 flex size-12 items-center justify-center rounded-full bg-white text-[#2968A5] shadow-[0_6px_24px_rgba(30,52,89,0.18)] transition hover:bg-black/5 lg:right-10 lg:bottom-10"
-      >
-        <IconArrowUp size={22} />
-      </motion.button>
+      <BackToTop reduce={!!reduce} />
 
       {/* ── Footer (Figma 12580:1800) ────────────────────────────────────── */}
       <footer className="bg-white px-5 pt-14 pb-8 lg:px-12">
         <div className="mx-auto max-w-[1360px]">
-          <div className="flex flex-col gap-12 lg:flex-row lg:items-start lg:justify-between">
+          {/* Side by side from xl only. At 1024 the lg-size wordmark left the
+              four columns ~400px between them and the address ran off the
+              edge. */}
+          <div className="flex flex-col gap-12 xl:flex-row xl:items-start xl:justify-between">
             {/* The wordmark is the design's anchor here — oversized, cropped by
                 nothing, carrying the whole left half. */}
+            {/* Sized by width on a phone: at a fixed h-20 it ran ~380px wide
+                and was cut off on a 360px screen. */}
             <span
-              className="block h-20 w-auto shrink-0 lg:h-36 [&_svg]:h-full [&_svg]:w-auto"
+              className="block w-full max-w-[17rem] shrink-0 sm:h-20 sm:w-auto sm:max-w-none lg:h-28 xl:h-36 [&_svg]:h-auto [&_svg]:w-full sm:[&_svg]:h-full sm:[&_svg]:w-auto"
               style={{ ["--fill-0" as string]: "#2968A5" }}
+              role="img"
               aria-label="beond"
               dangerouslySetInnerHTML={{ __html: wordmark }}
             />
 
-            <nav className="flex flex-wrap gap-x-10 gap-y-8 lg:gap-x-14">
+            {/* A grid, not a wrapping row: on a laptop the fourth column used to
+                drop alone onto a second line. */}
+            <nav className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-4 lg:gap-x-12">
               <FooterColumn title="บริการ">
                 <FooterLink href="#features">
                   แดชบอร์ดไทม์ไลน์ดอกเบี้ย
                 </FooterLink>
                 <FooterLink href="#features">OCR ใบ 50 ทวิ</FooterLink>
-                <FooterLink href={CHROME_STORE_URL} external>
+                <FooterLink href={CHROME_STORE_URL ?? "#efiling"} external={!!CHROME_STORE_URL}>
                   ส่วนเสริม e-Filing
                 </FooterLink>
               </FooterColumn>
@@ -527,7 +547,7 @@ export default function LandingPage({ onLogin, notice }: Props) {
                 </FooterLink>
                 <FooterLink href="/privacy">นโยบายความเป็นส่วนตัว</FooterLink>
               </FooterColumn>
-              <FooterColumn title="ติดต่อ">
+              <FooterColumn title="ติดต่อ" className="col-span-2 sm:col-span-1">
                 <FooterLink href={`mailto:${SUPPORT_EMAIL}`}>
                   {SUPPORT_EMAIL}
                 </FooterLink>
@@ -544,6 +564,90 @@ export default function LandingPage({ onLogin, notice }: Props) {
         </div>
       </footer>
     </div>
+  );
+}
+
+/**
+ * The floating nav pill. It hides on the way down and comes back the moment
+ * the page moves up — scroll-driven state, kept down here so that a direction
+ * change re-renders this pill and nothing else. At page level the same two
+ * booleans re-rendered every scene, both 3D canvases' trees and the bento.
+ */
+function LandingNav({ onLogin, reduce }: { onLogin: () => void; reduce: boolean }) {
+  const { scrollY } = useScroll();
+  const [hidden, setHidden] = useState(false);
+  // `hidden` only flips on a direction change, so this is a handful of state
+  // updates per gesture, not one per scroll event.
+  useMotionValueEvent(scrollY, "change", (y) => {
+    const prev = scrollY.getPrevious() ?? 0;
+    if (y > prev && y > 140) setHidden(true);
+    else if (y < prev) setHidden(false);
+  });
+
+  return (
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-50 px-4 pt-4 lg:px-10 lg:pt-6">
+      <motion.nav
+        initial={reduce ? false : { opacity: 0, y: -18 }}
+        animate={{ opacity: hidden ? 0 : 1, y: hidden ? -110 : 0 }}
+        transition={{
+          duration: hidden ? 0.28 : 0.45,
+          ease: [0.22, 1, 0.36, 1],
+        }}
+        className="pointer-events-auto mx-auto flex max-w-[1360px] items-center justify-between rounded-full bg-white px-5 py-3 lg:px-7 lg:py-4"
+      >
+        {/* The wordmark paints itself with `--fill-0`, which defaults to white
+            — invisible on the white pill. Inline the SVG so the variable can
+            be set. */}
+        <span
+          className="block h-5 w-auto shrink-0 lg:h-6 [&_svg]:h-full [&_svg]:w-auto"
+          style={{ ["--fill-0" as string]: "#43507F" }}
+          role="img"
+          aria-label="beond"
+          dangerouslySetInnerHTML={{ __html: wordmark }}
+        />
+        {/* No language switch: the landing is Thai only, and the "TH ▾"
+            that sat here opened nothing. Bring it back with an English
+            landing, not before. */}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onLogin}
+            className="flex items-center gap-2 rounded-full bg-[#06C755] px-5 py-2.5 text-sm font-medium whitespace-nowrap text-white transition hover:brightness-95"
+          >
+            <img src={lineIcon} alt="" className="size-5 rounded-md" />
+            เข้าสู่ระบบ
+          </button>
+        </div>
+      </motion.nav>
+    </header>
+  );
+}
+
+/**
+ * Back to top. The landing is a long scroll and the nav hides on the way down,
+ * so this is the only way back up without a gesture. It earns its place once
+ * the page is a screen deep — and, like the nav, owns that state itself.
+ */
+function BackToTop({ reduce }: { reduce: boolean }) {
+  const { scrollY } = useScroll();
+  const [atTop, setAtTop] = useState(true);
+  useMotionValueEvent(scrollY, "change", (y) => setAtTop(y < window.innerHeight * 0.9));
+
+  return (
+    <motion.button
+      type="button"
+      onClick={() => scrollToTop(reduce)}
+      initial={false}
+      animate={{
+        opacity: atTop ? 0 : 1,
+        y: atTop ? 16 : 0,
+        pointerEvents: atTop ? "none" : "auto",
+      }}
+      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+      aria-label="กลับขึ้นด้านบน"
+      className="fixed right-5 bottom-5 z-50 flex size-12 items-center justify-center rounded-full bg-white text-[#2968A5] shadow-[0_6px_24px_rgba(30,52,89,0.18)] transition hover:bg-black/5 lg:right-10 lg:bottom-10"
+    >
+      <IconArrowUp size={22} />
+    </motion.button>
   );
 }
 
@@ -614,7 +718,7 @@ function SceneText({
           centred ? "mx-auto" : ""
         }`}
       >
-        {scene.body}
+        {keepWhole(scene.body)}
       </p>
     </motion.div>
   );
@@ -642,17 +746,6 @@ function SceneArt({
   const last = index === total - 1;
   const opacity = useTransform(p, [a, b, c, d], [0, 1, 1, last ? 1 : 0]);
   const y = useTransform(p, [a, b, c, d], [60, 0, 0, last ? 0 : -30]);
-  // The closing scene plays in two beats, handed over on the scroll that holds
-  // it: the folder fills, then the jar takes the stage.
-  const beat = useTransform(p, [b, c], [0, 1]);
-  const isDesktop = useIsDesktop();
-  const folderFade = useTransform(beat, [0, 0.42, 0.56], [1, 1, 0]);
-  const jarFade = useTransform(beat, [0.46, 0.62], [0, 1]);
-  // The jar holds a WebGL context and a physics world, and the landing already
-  // runs a renderer for the 3D device — so it exists only around its own beat,
-  // mounted early enough to have dropped a coin or two by the time it fades in.
-  const [jarLive, setJarLive] = useState(false);
-  useMotionValueEvent(beat, "change", (v) => setJarLive(v > 0.28 && v < 1.3));
   if (!scene.art) return null;
   return (
     <motion.div
@@ -660,11 +753,21 @@ function SceneArt({
       className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-5 lg:px-16"
     >
       {scene.art === "dashboard" ? (
-        <div className="relative w-full max-w-[1040px]">
+        // Bounded by height as well as width: on a short laptop (1280×720) the
+        // 1040px-wide shot stood ~650px tall and its top covered the scene's
+        // heading. 1.6 is the shot's aspect (1800×1125); 88svh − 14rem is the
+        // room left under the copy.
+        <div className="relative w-full max-w-[min(1040px,calc((88svh-14rem)*1.6))]">
+          {/* On a phone the wide desktop shot shrank to a strip at the foot of
+              the screen. The phone shot is the app as a phone visitor will
+              actually see it, and it fills the space under the copy. */}
+          <div className="mx-auto h-[50svh] w-[min(66%,17rem)] overflow-hidden rounded-t-[2rem] border border-b-0 border-black/10 shadow-[0_8px_32px_rgba(30,52,89,0.18)] lg:hidden">
+            <img src={dashboardPhone} alt="" className="block w-full select-none" />
+          </div>
           <img
             src={dashboardWide}
             alt=""
-            className="w-full rounded-t-3xl border border-black/10 select-none"
+            className="hidden w-full rounded-t-3xl border border-black/10 select-none lg:block"
           />
           {/* The phone overlaps the desktop shot's lower-left corner. */}
           <img
@@ -674,40 +777,159 @@ function SceneArt({
           />
         </div>
       ) : (
-        // The last beat, played rather than illustrated: the year's slips file
-        // themselves and what was withheld lands in the jar. Both are the
-        // dashboard's own animations, the same ones a user meets after a slip
-        // is confirmed over LINE.
-        // Two beats, one stage. The slips are filed first; only once the year
-        // is in the folder does what it was withheld for arrive in the jar.
-        // Side by side they were one picture and read as neither.
-        <div className="relative h-[46svh] w-full max-w-[560px] pb-[6svh] lg:h-[52svh]">
-          <motion.div className="absolute inset-0" style={reduce ? { opacity: 0 } : { opacity: folderFade }}>
-            {/* Folder3D sizes in pixels; at the desktop scale it overran a
-                phone's width and the slips were cut off at both edges. */}
-            <SlipsIntoFolder scale={isDesktop ? 0.62 : 0.46} />
-          </motion.div>
-          <motion.div className="absolute inset-0" style={reduce ? undefined : { opacity: jarFade }}>
-            {/* Nothing to fall back to: an empty box for a moment reads as the
-                jar arriving, which is what it is. */}
-            <Suspense fallback={null}>{jarLive && <RefundJar />}</Suspense>
-          </motion.div>
-        </div>
+        <RefundBeats p={p} from={b} to={c} reduce={reduce} />
       )}
     </motion.div>
+  );
+}
+
+/**
+ * The closing scene's two beats on one stage. The year's slips file themselves,
+ * then what was withheld lands in the jar — the dashboard's own animations, the
+ * same ones a user meets after a slip is confirmed over LINE. Side by side they
+ * were one picture and read as neither, so the scroll that holds the scene
+ * hands one over to the other.
+ *
+ * Both are kept off the main thread's books until they are near:
+ *  - The folder's loop is a set of timers that rebuild a 3D paper stack every
+ *    few seconds. Mounted with the page, it did that from the first second to
+ *    the last, on screen or not — a stutter on a timer, anywhere on the page.
+ *    It now exists only around its own beat.
+ *  - The jar costs a WebGL context, rapier's wasm and its shaders, ~250ms on a
+ *    mid-range CPU, all at once. Created at the moment it was needed, that was
+ *    a quarter-second freeze in the middle of the scroll. It is now created
+ *    once, early, in idle time while the reader is still in the hero; drawn a
+ *    single frame so its shaders are compiled; and after that only its render
+ *    loop is switched on and off.
+ */
+function RefundBeats({
+  p,
+  from,
+  to,
+  reduce,
+}: {
+  p: MotionValue<number>;
+  from: number;
+  to: number;
+  reduce: boolean;
+}) {
+  const beat = useTransform(p, [from, to], [0, 1]);
+  const isDesktop = useIsDesktop();
+  const folderFade = useTransform(beat, [0, 0.42, 0.56], [1, 1, 0]);
+  const jarFade = useTransform(beat, [0.46, 0.62], [0, 1]);
+
+  // Which beat the scroll is in. Each flips a few times per pass, so this
+  // re-renders the stage a handful of times, never per frame.
+  const [folderBeat, setFolderBeat] = useState(false);
+  const [jarBeat, setJarBeat] = useState(false);
+  useMotionValueEvent(beat, "change", (v) => {
+    setFolderBeat(v > -0.35 && v < 0.6);
+    setJarBeat(v > 0.3 && v < 1.4);
+  });
+  // And whether the stage is on screen at all. The beat alone can't say: the
+  // story's progress stops at 1 when the story ends, so the last beat read as
+  // "on" all the way down the page and the jar kept rendering and dropping
+  // coins behind the e-Filing act and the footer.
+  const stage = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const folderOn = folderBeat && visible;
+  const jarOn = jarBeat && visible;
+
+  // Build both beats ahead of time and only switch them on later. Not just in
+  // idle time — the browser finds idle slivers between frames even mid-scroll,
+  // and the build landed as a freeze in the hero. It waits until the hero's
+  // entrance has played (~2.5s) and then for the reader to stop scrolling for
+  // a moment: with nothing moving, a short stall is invisible. One beat per
+  // pause — the folder, then the jar — so neither stall is the sum of both.
+  // The state change goes through a transition so React can slice its share
+  // of the work. If the reader never pauses, each beat builds when it
+  // arrives. Safari has no requestIdleCallback; the quiet wait stands in.
+  const [built, setBuilt] = useState(0); // 0 nothing, 1 folder, 2 folder + jar
+  useEffect(() => {
+    const w = window as Window & {
+      requestIdleCallback?: Window["requestIdleCallback"];
+      cancelIdleCallback?: Window["cancelIdleCallback"];
+    };
+    let quiet = 0;
+    let idle = 0;
+    let done = false;
+    // What counts as the reader moving. Under Lenis it is their input, not
+    // scroll events — Lenis keeps scrolling for half a second after the wheel
+    // stops, so a short pause never looked quiet. Without Lenis (touch, reduced
+    // motion) the scroll itself is the signal, momentum included.
+    let events: string[] = [];
+    const stopListening = () => events.forEach((e) => window.removeEventListener(e, arm));
+    let step = 0;
+    const build = () => {
+      if (done) return;
+      step += 1;
+      startTransition(() => setBuilt(step));
+      if (step >= 2) {
+        done = true;
+        stopListening();
+      } else {
+        arm(); // the jar waits for the next pause
+      }
+    };
+    function arm() {
+      window.clearTimeout(quiet);
+      if (idle) w.cancelIdleCallback?.(idle);
+      quiet = window.setTimeout(() => {
+        if (w.requestIdleCallback) idle = w.requestIdleCallback(build, { timeout: 1000 });
+        else build();
+      }, 400);
+    }
+    const start = window.setTimeout(() => {
+      events = lenis ? ["wheel", "keydown", "pointerdown", "touchmove"] : ["scroll"];
+      events.forEach((e) => window.addEventListener(e, arm, { passive: true }));
+      arm();
+    }, 2500);
+    return () => {
+      done = true;
+      window.clearTimeout(start);
+      window.clearTimeout(quiet);
+      stopListening();
+      if (idle) w.cancelIdleCallback?.(idle);
+    };
+  }, []);
+
+  return (
+    <div ref={stage} className="relative h-[46svh] w-full max-w-[560px] pb-[6svh] lg:h-[52svh]">
+      <motion.div className="absolute inset-0" style={reduce ? { opacity: 0 } : { opacity: folderFade }}>
+        {/* Folder3D sizes in pixels; at the desktop scale it overran a
+            phone's width and the slips were cut off at both edges. */}
+        {(built >= 1 || folderOn) && !reduce && (
+          <SlipsIntoFolder scale={isDesktop ? 0.62 : 0.46} playing={folderOn} />
+        )}
+      </motion.div>
+      <motion.div className="absolute inset-0" style={reduce ? undefined : { opacity: jarFade }}>
+        {/* Nothing to fall back to: an empty box for a moment reads as the
+            jar arriving, which is what it is. */}
+        <Suspense fallback={null}>{(built >= 2 || jarOn) && <RefundJar active={jarOn} />}</Suspense>
+      </motion.div>
+    </div>
   );
 }
 
 /** One footer column: a heading over its links. */
 function FooterColumn({
   title,
+  className = "",
   children,
 }: {
   title: string;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className={`flex flex-col gap-4 ${className}`}>
       <h3 className="text-base font-semibold text-[#2968A5]">{title}</h3>
       {children}
     </div>

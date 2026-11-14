@@ -1,5 +1,5 @@
-import { Suspense, useMemo, useRef } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Suspense, useEffect, useMemo, useRef } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, Environment, Lightformer, RoundedBox, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import type { MotionValue } from "motion/react";
@@ -350,6 +350,12 @@ const STORY_POSE = [
  *  scene with a headline now, where in the hero it had the stage to itself. */
 const STORY_SCALE = 0.74;
 
+/** How far below the scene copy the device sits on a phone, in world units.
+ *  At 1.5 it sank until only the top of its screen showed, with an empty band
+ *  of sky between it and the copy — the card the scene is about was below the
+ *  fold. */
+const MOBILE_STORY_DROP = 0.75;
+
 /** The swallow bump is driven by the scroll, not by a clock: `PULSE_SPAN` is
  *  how much of the collect phase one recoil plays over, `PULSE_AMP` how far it
  *  throws the device at the peak. Tying it to the scroll keeps it locked to the
@@ -429,12 +435,14 @@ function Stage({ progress, collect: collectP, story, exit: exitP, screen, reduce
       driftLift = from.lift + (to.lift - from.lift) * e;
       // Phones have no room beside the device: stop drifting sideways and drop
       // it below the scene's text instead. `state.size` is the canvas, which is
-      // capped at 900px on every screen — ask the window instead.
+      // capped at 900px on every screen — ask the window instead. The drop is
+      // MOBILE_STORY_DROP: deep enough to clear two lines of scene copy, not so
+      // deep that only the top of the screen is left above the fold.
       if (window.innerWidth < 1024) {
         driftX = 0;
         driftYaw *= 0.4;
         driftPitch *= 0.4;
-        driftLift -= 1.5;
+        driftLift -= MOBILE_STORY_DROP;
       }
       // The story's progress sits at 0 for the whole hero, so ease the drift in
       // rather than applying scene one's pose from the first frame of the page.
@@ -553,18 +561,55 @@ function Stage({ progress, collect: collectP, story, exit: exitP, screen, reduce
  * sets React state per frame. Under `prefers-reduced-motion` the frame settles
  * square-on and stops tracking the pointer.
  */
+/**
+ * Render only while the stage is on screen. The canvas rides a sticky layer
+ * that scrolls away with the end of the story, and left alone r3f keeps drawing
+ * a full retina frame of an off-screen device every frame through the e-Filing
+ * act, the bento and the footer — GPU time those sections' own animations need.
+ *
+ * The loop is switched through r3f's store, not through a prop: as React state
+ * on HeroScreen3D the switch re-rendered the whole scene and the LINE chat on
+ * its screen, a half-second freeze on a mid-range CPU right at the boundary it
+ * was meant to smooth. "never" pauses without tearing anything down, so coming
+ * back up is instant.
+ */
+function PauseOffscreen({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
+  const setFrameloop = useThree((s) => s.setFrameloop);
+  useEffect(() => {
+    const el = target.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setFrameloop(e.isIntersecting ? "always" : "never"));
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      setFrameloop("always");
+    };
+  }, [target, setFrameloop]);
+  return null;
+}
+
 export default function HeroScreen3D({ progress, collect, story, exit, chat, reduce, override }: Props) {
   // The chat is a DOM layer over the canvas, not a texture inside it, so that
   // every Flex card stays real type. `Stage` projects the device's screen
   // corners through the camera each frame and maps this element onto them.
   const screen = useRef<HTMLDivElement>(null);
+
+  const box = useRef<HTMLDivElement>(null);
+
   return (
-    <div className="relative h-full w-full">
+    <div ref={box} className="relative h-full w-full">
     <Canvas
       // Cap DPR at 1.5. The device is a soft-edged render behind a DOM screen
       // that carries all the detail, so the extra fill of a full 2x buys
       // almost nothing and costs a lot on a retina laptop.
       dpr={[1, 1.5]}
+      // Measure on resize only. r3f's default also re-measures the canvas 50ms
+      // after every scroll stops — and on this page the canvas moves with the
+      // scroll, so every pause re-rendered the scene and drew a fresh frame: a
+      // ~200ms freeze on a mid-range CPU each time the reader stopped. The
+      // offset that measurement keeps current is only used to map pointer
+      // events, and this canvas takes none.
+      resize={{ scroll: false }}
       gl={{ antialias: true, alpha: true }}
       camera={{ fov: 32, position: [0, 0, 7.6] }}
       // A pure decoration: never let it swallow scrolls or clicks.
@@ -573,6 +618,7 @@ export default function HeroScreen3D({ progress, collect, story, exit, chat, red
       {/* Lit like the reference: a soft key from the upper right, a hard grazing
           rim to pick out the machined edge, and just enough fill that the body
           doesn't crush to black. */}
+      {!override && <PauseOffscreen target={box} />}
       <ambientLight intensity={0.35} />
       <directionalLight position={[-4, 5, 5]} intensity={0.9} />
       {/* Polished metal needs something to reflect. This environment is built

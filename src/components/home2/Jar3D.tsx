@@ -280,6 +280,39 @@ export function JarColliders() {
 export const R = 0.52; // coin radius
 export const HALF_H = 0.07; // half coin thickness
 
+// One texture per logo URL for the life of the page, shared by every coin that
+// carries it. Loaded per coin, each landing coin paid its own image decode and
+// GPU upload on the frame it appeared — a visible stutter per coin, and ten
+// copies of the same eight logos in memory. A failed load is dropped from the
+// cache so a later coin can try again.
+const logoCache = new Map<string, Promise<THREE.Texture>>();
+function loadLogo(url: string): Promise<THREE.Texture> {
+  let p = logoCache.get(url);
+  if (!p) {
+    p = new Promise<THREE.Texture>((resolve, reject) => {
+      const loader = new THREE.TextureLoader();
+      loader.setCrossOrigin("anonymous");
+      loader.load(
+        url,
+        (t) => {
+          t.colorSpace = THREE.SRGBColorSpace;
+          resolve(t);
+        },
+        undefined,
+        reject,
+      );
+    });
+    p.catch(() => logoCache.delete(url));
+    logoCache.set(url, p);
+  }
+  return p;
+}
+
+/** Start loading a logo before any coin needs it. */
+export function preloadLogo(url: string | null | undefined) {
+  if (url) loadLogo(url).catch(() => {});
+}
+
 // Hook: load a logo.dev PNG as a texture (null until ready / when no url).
 export function useLogoTexture(logoUrl?: string | null) {
   const [tex, setTex] = useState<THREE.Texture | null>(null);
@@ -287,13 +320,14 @@ export function useLogoTexture(logoUrl?: string | null) {
     setTex(null);
     if (!logoUrl) return;
     let dead = false;
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin("anonymous");
-    loader.load(logoUrl, (t) => {
-      if (dead) return;
-      t.colorSpace = THREE.SRGBColorSpace;
-      setTex(t);
-    });
+    loadLogo(logoUrl).then(
+      (t) => {
+        if (!dead) setTex(t);
+      },
+      () => {
+        /* no logo (logo.dev 404s unknown issuers) — the plain disc stays */
+      },
+    );
     return () => {
       dead = true;
     };

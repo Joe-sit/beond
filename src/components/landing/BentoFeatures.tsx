@@ -12,18 +12,20 @@ import { motionValue } from "motion/react";
 import Vara from "vara";
 import varaFont from "vara/fonts/Satisfy/SatisfySL.json?url";
 import { IconExternalLink } from "@tabler/icons-react";
+import { LINE_OA_ADD_URL } from "../../lib/auth";
 import wordmark from "../../assets/landing-logo.svg?raw";
-import dashboardArt from "../../assets/landing/bento/dashboard.png";
+import dashboardArt from "../../assets/landing/bento/dashboard.webp";
 import dashboardMascot from "../../assets/landing/bento/dashboard-mascot.svg";
-import bondsArt from "../../assets/landing/bento/bonds.png";
+import bondsArt from "../../assets/landing/bento/bonds.webp";
 import efilingArt from "../../assets/landing/bento/efiling.svg";
 import ocrArt from "../../assets/landing/bento/ocr.svg";
 import lineQr from "../../assets/landing/bento/line-qr.png";
 import lineMark from "../../assets/landing/bento/line-icon.png";
 
-/** Where the e-Filing extension lives. Same TODO as YearlySummaryView's copy:
- *  swap in the real listing once the extension is published. */
-const CHROME_STORE_URL = "https://chromewebstore.google.com/";
+/** The extension's Chrome Web Store listing. Null until it is published: the
+ *  tile then says so instead of linking to the store's front page, where a
+ *  visitor would search for something that is not there yet. */
+const CHROME_STORE_URL: string | null = null;
 
 /**
  * The bento assembles itself as the splash card settles onto its slot: each
@@ -286,20 +288,44 @@ export default function BentoFeatures() {
   const fullW = Math.max(0, view.w - pad * 2);
   const fullH = Math.max(0, view.h - pad * 2);
   const mix = (m: number, a: number, b: number) => a + (b - a) * m;
-  const cardX = useTransform(morph, (m) => (slot ? mix(m, pad, slot.x) : pad));
-  const cardY = useTransform([morph, scrollY] as const, ([m, y]: number[]) =>
-    slot ? mix(m, pad, slot.y - y) : pad,
+  // Entrance: 0 while the section's top is still below the screen, 1 once it
+  // has reached the top and the splash's own scroll begins. Over that last
+  // screen of the e-Filing act the card rides in with its section — rising
+  // over the act as it leaves — instead of appearing whole on a single frame.
+  const enter = useTransform(scrollY, (y) =>
+    splashTop === null || view.h === 0 ? 0 : Math.min(1, Math.max(0, 1 - (splashTop - y) / view.h)),
   );
+  const easeOut = (t: number) => 1 - (1 - t) ** 3;
+  const cardX = useTransform(morph, (m) => (slot ? mix(m, pad, slot.x) : pad));
+  // Until it pins, the card's top is the section's top: it scrolls in like
+  // any other block on the page, then holds.
+  const cardY = useTransform([morph, scrollY, enter] as const, ([m, y, e]: number[]) => {
+    const rise = (1 - e) * view.h;
+    return slot ? mix(m, pad + rise, slot.y - y) : pad + rise;
+  });
+  // Arrives a touch small and settles to full size as it pins, scaling about
+  // its top edge so it never pulls away from the content it is riding on.
+  const cardEnterScale = useTransform(enter, (e) => 0.92 + 0.08 * easeOut(e));
   const cardW = useTransform(morph, (m) => (slot ? mix(m, fullW, slot.w) : fullW));
   const cardH = useTransform(morph, (m) => (slot ? mix(m, fullH, slot.h) : fullH));
   // The contents ride the shrink too, landing on exactly the type sizes the
   // real tile uses: 56px wordmark → 32px, 36px tagline → 20px.
   const cardScale = useTransform(morph, (m) => mix(m, 1, 32 / 56));
+  // The radius holds still through the entrance on purpose: a changing radius
+  // repaints the whole full-screen card every frame, where the rise, the
+  // scale and the fade are left to the compositor.
   const cardRadius = useTransform(morph, (m) => `${mix(m, pad + 16, 32)}px`);
+  // The card's words follow it in: the wordmark and the tagline lift into
+  // place over the second half of the entrance, so they are settled by the
+  // time the pen starts writing "Beyond".
+  const contentIn = useTransform(enter, (e) => easeOut(Math.min(1, Math.max(0, (e - 0.45) / 0.55))));
+  const contentOpacity = useTransform(contentIn, (c) => c);
+  const contentY = useTransform(contentIn, (c) => (1 - c) * 40);
   // The splash's progress reads 0 both at its first frame and everywhere above
-  // it, so the card is gated on the scroll itself: nothing to see until the
-  // section's own scroll starts.
-  const cardShow = useTransform(scrollY, (y) => (splashTop !== null && y >= splashTop ? 1 : 0));
+  // it, so the card is gated on the scroll itself: nothing to see until its
+  // section starts to come on screen, then a quick fade so its leading edge
+  // doesn't cut in hard at the bottom of the screen.
+  const cardShow = useTransform(enter, (e) => Math.min(1, e / 0.12));
 
   return (
     <section id="features" className="scroll-mt-24 bg-[#F0F2F5]">
@@ -323,20 +349,28 @@ export default function BentoFeatures() {
                 height: cardH,
                 borderRadius: cardRadius,
                 opacity: cardShow,
+                scale: cardEnterScale,
+                originY: 0,
               }}
-              className={`absolute top-0 left-0 isolate flex items-center justify-center overflow-hidden bg-[#2968A5] text-white ${SHEEN}`}
+              className={`absolute top-0 left-0 isolate flex items-center justify-center overflow-hidden bg-[#2968A5] text-white will-change-transform ${SHEEN}`}
             >
               <motion.div
                 style={{ scale: cardScale }}
                 className="flex w-[min(88%,44rem)] flex-col items-center text-center"
               >
-                <span
-                  className="block h-14 w-auto [&_svg]:h-full [&_svg]:w-auto"
-                  style={{ ["--fill-0" as string]: "#FFFFFF" }}
-                  aria-label="beond"
-                  dangerouslySetInnerHTML={{ __html: wordmark }}
-                />
-                <span className="mt-4 text-2xl font-light lg:text-4xl">Bring Your Bond</span>
+                <motion.div
+                  style={{ opacity: contentOpacity, y: contentY }}
+                  className="flex flex-col items-center"
+                >
+                  <span
+                    className="block h-14 w-auto [&_svg]:h-full [&_svg]:w-auto"
+                    style={{ ["--fill-0" as string]: "#FFFFFF" }}
+                    role="img"
+                    aria-label="beond"
+                    dangerouslySetInnerHTML={{ __html: wordmark }}
+                  />
+                  <span className="mt-4 text-2xl font-light lg:text-4xl">Bring Your Bond</span>
+                </motion.div>
                 <BeyondDraw progress={sp} />
               </motion.div>
             </motion.article>
@@ -390,17 +424,28 @@ export default function BentoFeatures() {
           sp={sp}
           className="bg-white lg:col-span-5 lg:row-span-2"
         >
-          <Title className="text-[#3BB732]">E-FILLING อัตโนมัติ</Title>
-          <Body className="text-[#3BB732]/80">กรอกข้อมูลรายได้มาตรา 40 (1) ของทั้งปีภายใน 1 คลิ๊ก</Body>
-          <a
-            href={CHROME_STORE_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-[#3BB732] px-6 py-2 text-sm font-medium text-white transition hover:brightness-95 lg:text-xl"
-          >
-            ติดตั้งส่วนเสริม
-            <IconExternalLink size={22} />
-          </a>
+          <Title className="text-[#3BB732]">E-FILING อัตโนมัติ</Title>
+          {/* 40(4) — interest. The extension fills the interest section of
+              ภ.ง.ด.90, not salary (40(1)), and saying otherwise sells a
+              feature it does not have. */}
+          <Body className="text-[#3BB732]/80">
+            กรอกเงินได้มาตรา 40(4) ของทั้งปีลง <span className="whitespace-nowrap">e-Filing</span> ใน 1 คลิก
+          </Body>
+          {CHROME_STORE_URL ? (
+            <a
+              href={CHROME_STORE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-[#3BB732] px-6 py-2 text-sm font-medium text-white transition hover:brightness-95 lg:text-xl"
+            >
+              ติดตั้งส่วนเสริม
+              <IconExternalLink size={22} />
+            </a>
+          ) : (
+            <span className="mt-6 inline-flex items-center gap-2 rounded-2xl border border-[#3BB732]/40 px-6 py-2 text-sm font-medium text-[#3BB732] lg:text-xl">
+              เร็ว ๆ นี้บน Chrome Web Store
+            </span>
+          )}
           <img
             src={efilingArt}
             alt=""
@@ -414,9 +459,11 @@ export default function BentoFeatures() {
           sp={sp}
           className="bg-[#026661] text-white lg:col-span-5 lg:row-span-2 lg:min-h-[clamp(22rem,42svh,34rem)]"
         >
-          <Title>เข้าถึงหุ้นกู้มากกว่า 900+ รุ่น</Title>
+          {/* Counted from public/bond-catalog.json (SEC open data): about
+              2,400 series that have not yet matured. */}
+          <Title>เข้าถึงหุ้นกู้กว่า 2,000 รุ่น</Title>
           <Body className="max-w-[42ch] text-white/80">
-            ข้อมูลเชื่อถือได้จากกลต. ไม่ว่าคุณจะลงทุนในหุ้นกู้รุ่นใด เราก็ครอบคลุมหมดทุกรุ่น
+            ข้อมูลเชื่อถือได้จาก ก.ล.ต. ไม่ว่าคุณจะลงทุนในหุ้นกู้รุ่นใด เราก็ครอบคลุมหมดทุกรุ่น
           </Body>
           <img
             src={bondsArt}
@@ -477,11 +524,22 @@ export default function BentoFeatures() {
             {/* One line at every width — the tile is only a column wide. */}
             <span className="text-base font-semibold whitespace-nowrap lg:text-lg">มาเป็นเพื่อนกันเถอะ</span>
           </div>
+          {/* The QR is for a desktop visitor holding a phone. On the phone
+              itself there is nothing to point a camera at, so it is a button
+              that opens the add-friend screen in LINE directly. */}
           <img
             src={lineQr}
             alt="LINE QR สำหรับเพิ่มเพื่อน beond"
-            className="mx-auto mt-6 w-[min(9.75rem,22svh)] rounded-2xl bg-white p-2"
+            className="mx-auto mt-6 hidden w-[min(9.75rem,22svh)] rounded-2xl bg-white p-2 lg:block"
           />
+          <a
+            href={LINE_OA_ADD_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-5 flex w-full items-center justify-center rounded-full bg-white px-5 py-3 text-base font-medium text-[#06C755] transition hover:bg-white/90 lg:hidden"
+          >
+            เพิ่มเพื่อนใน LINE
+          </a>
         </Tile>
       </div>
     </section>
