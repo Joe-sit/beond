@@ -22,7 +22,7 @@ import { EMPTY_SLIP, type SlipFields } from "../lib/scanTypes";
 import { ensureCatalog, searchBonds, fetchThaibmaFeature, type BondCandidate } from "../lib/secApi";
 import { createBondHolding } from "../lib/holdings";
 import { supabase } from "../lib/supabase";
-import { extractSlip, saveTaxDocument, getReviewSlip, confirmReviewedSlip } from "../lib/taxDocuments";
+import { extractSlip, saveTaxDocument, getReviewSlip, confirmReviewedSlip, type SlipIssue } from "../lib/taxDocuments";
 import { lookupTaxIdName, companyNamesMatch, verifyTaxId } from "../lib/verifyTaxId";
 import { useHoldings, notifyPortfolioChanged } from "../hooks/usePortfolio";
 import { useScanQuota } from "../lib/scanQuota";
@@ -62,6 +62,9 @@ export default function ScanFlow({ open, onClose, onSubmit, reviewDocId }: ScanF
   const [step, setStep] = useState<Step>("camera");
   const [shot, setShot] = useState<string | null>(null); // captured frame (dataURL)
   const [fields, setFields] = useState<SlipFields>(EMPTY_SLIP);
+  // What the server's checks flagged in the OCR read (a pay date off the
+  // bond's coupon calendar, a coupon already filed…). Shown on the review step.
+  const [issues, setIssues] = useState<SlipIssue[]>([]);
   const [camError, setCamError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -83,6 +86,7 @@ export default function ScanFlow({ open, onClose, onSubmit, reviewDocId }: ScanF
     setCamError(null);
     setSaveError(null);
     setSaving(false);
+    setIssues([]);
     if (reviewDocId) {
       setFields(EMPTY_SLIP);
       setStep("detecting");
@@ -95,6 +99,7 @@ export default function ScanFlow({ open, onClose, onSubmit, reviewDocId }: ScanF
           return;
         }
         setFields(slip.fields);
+        setIssues(slip.issues);
         // Already collected — the deep-link card stays in the chat forever and
         // can be tapped again, so block a second review/confirm of the same slip.
         setStep(slip.status === "confirmed" ? "blocked" : "review");
@@ -188,7 +193,8 @@ export default function ScanFlow({ open, onClose, onSubmit, reviewDocId }: ScanF
     try {
       // Typhoon OCR (server) — reads Thai reliably. When OCR completes we jump
       // straight to the edit/review form.
-      const slip = await extractSlip(image);
+      const { fields: slip, issues: found } = await extractSlip(image);
+      setIssues(found);
       refreshQuota(); // a read just spent one — unless the image was already known
       // Prefer the matched bond's issuer for the payer name; else fall back to the
       // tax-id → issuer map when the name didn't come through.
@@ -286,6 +292,7 @@ export default function ScanFlow({ open, onClose, onSubmit, reviewDocId }: ScanF
             saving={saving}
             saveError={saveError}
             loadError={reviewDocId ? camError : null}
+            issues={issues}
             bondOptions={bondOptions}
             onChange={setFields}
             onRetake={retake}
@@ -566,6 +573,7 @@ function ReviewStep({
   saving,
   saveError,
   loadError,
+  issues,
   bondOptions,
   onChange,
   onRetake,
@@ -575,6 +583,7 @@ function ReviewStep({
   saving: boolean;
   saveError: string | null;
   loadError: string | null;
+  issues: SlipIssue[];
   bondOptions: BondOption[];
   onChange: (f: SlipFields) => void;
   onRetake: () => void;
@@ -789,6 +798,21 @@ function ReviewStep({
             <IconAlertTriangle size={14} className="shrink-0" /> {loadError} — ลองเปิดลิงก์ใหม่อีกครั้ง
           </div>
         )}
+        {/* What the checks flagged. Each notice stays while the date it is
+            about is still the one on screen, and goes once the user has
+            changed it — they have looked and decided. */}
+        {issues
+          .filter((it) => fields.pay_date === (it.suggested ?? it.read))
+          .map((it) => (
+            <div
+              key={it.message}
+              role="alert"
+              className="relative mt-3 flex items-start gap-1.5 rounded-xl bg-amber-500/25 px-3 py-2 text-xs leading-relaxed font-medium text-white"
+            >
+              <IconAlertTriangle size={14} className="mt-0.5 shrink-0" />
+              <span>{it.message}</span>
+            </div>
+          ))}
       </div>
 
       {/* Only this fields region scrolls; rounded top clips the content */}

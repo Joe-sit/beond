@@ -11,6 +11,7 @@
 //
 // Env: SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (auto), GEMINI_API_KEY.
 
+import { checkPayDate } from "../_shared/slipChecks.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
 import {
@@ -176,9 +177,29 @@ Deno.serve(async (req) => {
     // A slip already read is returned from memory: free, instant, and it does
     // not touch the quota. Re-sending the same photo is common enough that this
     // saves more than the ceiling does.
+    // Second opinion on the pay date from the bond's coupon calendar and this
+    // user's history (_shared/slipChecks) — on every answer, cached ones too:
+    // the cache holds what was read, misreads included.
+    const checked = async (f: SlipFields) => {
+      let bondId: string | null = null;
+      if (f.bond_symbol) {
+        const { data } = await admin.from("bonds").select("id").eq("symbol", f.bond_symbol.toUpperCase()).maybeSingle();
+        bondId = (data?.id as string | undefined) ?? null;
+      }
+      const c = await checkPayDate(admin, {
+        userId,
+        bondId,
+        symbol: f.bond_symbol,
+        payerName: f.payer_name,
+        payDate: f.pay_date,
+        taxYear: f.tax_year,
+      });
+      return { fields: { ...f, pay_date: c.payDate, tax_year: c.taxYear }, issues: c.issues };
+    };
+
     const hash = await imageHash(bytes);
     const cached = await cachedScan<SlipFields>(admin, userId, hash);
-    if (cached) return json({ ok: true, fields: cached, cached: true, quota: await scanQuota(admin, userId) });
+    if (cached) return json({ ok: true, ...(await checked(cached)), cached: true, quota: await scanQuota(admin, userId) });
 
     if (await scanQuotaExceeded(admin, userId)) {
       return json({ error: QUOTA_MESSAGE, code: "quota_exceeded" }, 429);
@@ -194,7 +215,7 @@ Deno.serve(async (req) => {
       await bumpScanQuota(admin, userId);
     }
     await rememberScan(admin, userId, hash, fields);
-    return json({ ok: true, fields, quota: await scanQuota(admin, userId) });
+    return json({ ok: true, ...(await checked(fields)), quota: await scanQuota(admin, userId) });
   } catch (e) {
     return json({ error: String((e as Error).message) }, 500);
   }

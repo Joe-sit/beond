@@ -13,6 +13,7 @@
 //   SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY are injected automatically.
 //   service_role needs table grants (migration 0008).
 
+import { checkPayDate, type SlipIssue } from "../_shared/slipChecks.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
 import { namesMatch } from "../_shared/dbd.ts";
@@ -279,7 +280,7 @@ async function processSlip(documentId: string, lineUserId: string): Promise<void
     f.gross_amount = gross;
     f.wht_rate = rate;
 
-    const taxYear = f.tax_year ?? (f.pay_date ? new Date(f.pay_date).getFullYear() + 543 : null);
+    let taxYear = f.tax_year ?? (f.pay_date ? new Date(f.pay_date).getFullYear() + 543 : null);
 
     // Unreadable image (blur / poor light / not a 50-ทวิ). A real slip always
     // carries a money figure — if OCR found none, don't show an empty confirm
@@ -323,6 +324,26 @@ async function processSlip(documentId: string, lineUserId: string): Promise<void
     // without re-checking every slip.
     const taxCheck = await checkPayerTaxId(f.payer_tax_id, bondId);
 
+    // Second opinion on the pay date from the bond's coupon calendar and this
+    // user's history (_shared/slipChecks). Runs before the duplicate check so a
+    // misread year can't slip a repeat coupon past it.
+    const dateCheck = await checkPayDate(admin, {
+      userId: doc.user_id as string,
+      bondId,
+      symbol: f.bond_symbol,
+      payerName: f.payer_name,
+      payDate: f.pay_date,
+      taxYear,
+      documentId,
+    });
+    if (dateCheck.payDate !== f.pay_date) {
+      console.warn(`pay_date corrected ${f.pay_date} → ${dateCheck.payDate} (doc ${documentId})`);
+    }
+    f.pay_date = dateCheck.payDate;
+    f.tax_year = dateCheck.taxYear;
+    taxYear = dateCheck.taxYear;
+    const issues = dateCheck.issues;
+
     // A coupon is one (bond, pay_date) per user. If it's already been saved,
     // don't offer to add it again — reject this scan and tell the user.
     const dup = await findDuplicateCoupon(doc.user_id, bondId, f.pay_date, documentId);
@@ -349,7 +370,7 @@ async function processSlip(documentId: string, lineUserId: string): Promise<void
       doc_ref: f.doc_ref ?? null,
       tax_year: taxYear,
       bond_id: bondId,
-      ocr_raw: { fields: f, taxCheck },
+      ocr_raw: { fields: f, taxCheck, issues },
       image_path: null,
     };
     let { error: updErr } = await admin
@@ -378,7 +399,7 @@ async function processSlip(documentId: string, lineUserId: string): Promise<void
       admin, doc.user_id as string, bondId, f.bond_symbol, f.payer_name, f.pay_date, gross,
     );
 
-    await pushOrHold(documentId, lineUserId, [buildConfirmFlex(documentId, f, taxCheck, preview)]);
+    await pushOrHold(documentId, lineUserId, [buildConfirmFlex(documentId, f, taxCheck, preview, issues)]);
   } catch (err) {
     console.error("processSlip failed:", err);
     // Never keep the ID document around, even on failure.
@@ -531,7 +552,7 @@ async function buildSetMessages(setId: string, userId: string): Promise<unknown[
   const docs = (rows ?? []) as {
     id: string;
     status: string;
-    ocr_raw: { fields?: SlipFields; taxCheck?: TaxIdCheck } | null;
+    ocr_raw: { fields?: SlipFields; taxCheck?: TaxIdCheck; issues?: SlipIssue[] } | null;
     bond_id: string | null;
     gross_amount: number | null;
     wht_amount: number | null;
@@ -553,9 +574,12 @@ async function buildSetMessages(setId: string, userId: string): Promise<unknown[
     const preview = await previewAutoAdd(
       admin, userId, d.bond_id, f.bond_symbol, f.payer_name, f.pay_date, num(d.gross_amount),
     );
-    const { bubble, complete } = buildConfirmBubble(d.id, f, check, preview, `${i + 1}/${usable.length}`);
+    const flagged = d.ocr_raw!.issues ?? [];
+    const { bubble, complete } = buildConfirmBubble(d.id, f, check, preview, flagged, `${i + 1}/${usable.length}`);
     bubbles.push(bubble);
-    if (complete) {
+    // A flagged slip is confirmed on the web, where the user can see and fix
+    // what looks wrong — never swept into "save all".
+    if (complete && !flagged.length) {
       saveable.push(d.id);
       totalGross += Number(d.gross_amount ?? 0);
       totalWht += Number(d.wht_amount ?? 0);
@@ -594,7 +618,7 @@ function buildSetSummaryBubble(
   if (saveable < read) {
     body.push({
       type: "text",
-      text: `มี ${read - saveable} ใบที่ยังบันทึกไม่ได้ — ปัดดูการ์ดแล้วกด “เข้าไปแก้ไข”`,
+      text: `มี ${read - saveable} ใบที่ต้องตรวจในเว็บก่อน — ปัดดูการ์ดแล้วกด “ตรวจสอบและยืนยัน”`,
       size: "xxs",
       color: C.red,
       wrap: true,
@@ -753,9 +777,11 @@ function buildConfirmBubble(
   f: SlipFields,
   check: TaxIdCheck,
   autoAdd: number | null,
+  issues: SlipIssue[] = [],
   badge?: string,
 ): { bubble: Record<string, unknown>; complete: boolean } {
   const miss = missingFields(f);
+  const flagged = issues.length > 0;
   const blocked = check.state === "mismatch" || check.state === "not_found";
   const complete = miss.length === 0 && !blocked;
 
@@ -777,8 +803,18 @@ function buildConfirmBubble(
       ...(check.state === "mismatch" && check.officialName
         ? [kv("จดทะเบียนในชื่อ", check.officialName)]
         : []),
-      kv("วันที่จ่าย", thDate(f.pay_date)),
+      kv("วันที่จ่าย", `${thDate(f.pay_date)}${flagged ? " ⚠️" : ""}`),
     ], "lg"),
+    // What the second opinion found (_shared/slipChecks) — said here, and again
+    // on the web confirm screen the button opens.
+    ...issues.map((it) => ({
+      type: "text",
+      text: `⚠️ ${it.message}`,
+      size: "xxs",
+      color: "#B4561B",
+      wrap: true,
+      margin: "md",
+    })),
     ...(autoAdd !== null
       ? [{
           type: "text",
@@ -796,6 +832,10 @@ function buildConfirmBubble(
     ]),
   ];
 
+  // Confirmation happens on the web, not in the chat: one tap here used to
+  // file whatever the OCR read, and a misread year went straight into the
+  // wrong tax year. The button opens the review screen with the same fields,
+  // where they can be checked against the slip and corrected first.
   const footer: Record<string, unknown>[] = [];
   if (complete) {
     footer.push({
@@ -803,14 +843,7 @@ function buildConfirmBubble(
       style: "primary",
       color: C.brand,
       height: "sm",
-      action: { type: "postback", label: "บันทึกเป็นเครดิตภาษี", data: `action=confirm&id=${documentId}` },
-    });
-    footer.push({
-      type: "button",
-      style: "link",
-      height: "sm",
-      color: C.muted,
-      action: { type: "uri", label: "แก้ไข", uri: `${LIFF_REVIEW_URL}?review=${documentId}` },
+      action: { type: "uri", label: "ตรวจสอบและยืนยัน", uri: `${LIFF_REVIEW_URL}?review=${documentId}` },
     });
   } else {
     footer.push({
@@ -828,9 +861,9 @@ function buildConfirmBubble(
     header: complete
       ? headerStrip({
           title: badge ? `อ่านสลิปสำเร็จ · ${badge}` : "อ่านสลิปสำเร็จ",
-          subtitle: "ตรวจสอบก่อนบันทึกเป็นเครดิตภาษี",
-          bg: "#E8F0FF",
-          fg: "#2F3C6B",
+          subtitle: flagged ? "มีบางอย่างดูผิดปกติ — ตรวจในเว็บก่อนบันทึก" : "ตรวจสอบก่อนบันทึกเป็นเครดิตภาษี",
+          bg: flagged ? "#FFF3E6" : "#E8F0FF",
+          fg: flagged ? "#8A4512" : "#2F3C6B",
           art: { file: "slip-front.png", ratio: "1104:749", width: 96, offsetBottom: "-6px" },
         })
       : headerStrip({
@@ -852,8 +885,9 @@ function buildConfirmFlex(
   f: SlipFields,
   check: TaxIdCheck,
   autoAdd: number | null,
+  issues: SlipIssue[] = [],
 ): unknown {
-  const { bubble, complete } = buildConfirmBubble(documentId, f, check, autoAdd);
+  const { bubble, complete } = buildConfirmBubble(documentId, f, check, autoAdd, issues);
   return {
     type: "flex",
     altText: complete ? "ตรวจสอบข้อมูล 50 ทวิ ก่อนบันทึก" : "ยังบันทึก 50 ทวิ ไม่ได้ — ต้องแก้ไขก่อน",
@@ -1028,7 +1062,7 @@ async function handlePostback(event: LineEvent): Promise<void> {
     const docs = (rows ?? []) as {
       id: string; user_id: string; status: string; bond_id: string | null;
       pay_date: string | null; gross_amount: number | null; wht_amount: number | null;
-      ocr_raw: { taxCheck?: TaxIdCheck } | null;
+      ocr_raw: { taxCheck?: TaxIdCheck; issues?: SlipIssue[] } | null;
     }[];
     if (!docs.length) {
       await lineReply(event.replyToken, [{ type: "text", text: "ไม่พบรายการชุดนี้แล้วครับ 🙏" }]);
@@ -1047,6 +1081,8 @@ async function handlePostback(event: LineEvent): Promise<void> {
       // unreachable registry ("unchecked") is not a contradiction and still saves.
       const state = d.ocr_raw?.taxCheck?.state;
       if (state === "mismatch" || state === "not_found") { skipped++; continue; }
+      // Flagged slips are confirmed on the web only (see buildSetMessages).
+      if (d.ocr_raw?.issues?.length) { skipped++; continue; }
       if (await findDuplicateCoupon(d.user_id, d.bond_id, d.pay_date, d.id)) {
         await admin.from("tax_documents").update({ status: "rejected" }).eq("id", d.id);
         skipped++;
@@ -1097,6 +1133,15 @@ async function handlePostback(event: LineEvent): Promise<void> {
       await lineReply(event.replyToken, [{
         type: "text",
         text: "ยังบันทึกไม่ได้ครับ เลขผู้เสียภาษีของผู้จ่ายไม่ตรงกับผู้ออกหุ้นกู้ 🙏\nกด “เข้าไปแก้ไข” ที่การ์ดเพื่อตรวจสอบก่อนนะครับ",
+      }]);
+      return;
+    }
+    // Cards sent before confirmation moved to the web still carry the one-tap
+    // button. A slip the checks flagged must not be filed from one of those.
+    if ((docRow.ocr_raw as { issues?: SlipIssue[] } | null)?.issues?.length) {
+      await lineReply(event.replyToken, [{
+        type: "text",
+        text: `สลิปนี้มีข้อมูลที่ดูผิดปกติ ตรวจและยืนยันในเว็บก่อนนะครับ 🙏\n${LIFF_REVIEW_URL}?review=${id}`,
       }]);
       return;
     }

@@ -17,7 +17,16 @@ function toBase64(blob: Blob): Promise<string> {
 
 // OCR a slip image → structured fields via the ocr-extract edge fn (real data
 // only). No backend configured → fail loudly; never fabricate slip fields.
-export async function extractSlip(image: Blob): Promise<SlipFields> {
+/** Something the server-side checks (supabase/functions/_shared/slipChecks.ts)
+ *  found suspicious in what the OCR read — shown on the review screen. */
+export interface SlipIssue {
+  field: "pay_date";
+  read: string | null;
+  suggested: string | null;
+  message: string;
+}
+
+export async function extractSlip(image: Blob): Promise<{ fields: SlipFields; issues: SlipIssue[] }> {
   if (!supabaseEnabled || !supabase || !SUPABASE_URL) {
     throw new Error("ระบบ OCR ยังไม่พร้อมใช้งาน (ไม่ได้ตั้งค่า backend)");
   }
@@ -33,7 +42,7 @@ export async function extractSlip(image: Blob): Promise<SlipFields> {
   });
   const body = await res.json();
   if (!res.ok || body.error) throw new Error(body.error ?? `ocr-extract ${res.status}`);
-  return body.fields as SlipFields;
+  return { fields: body.fields as SlipFields, issues: (body.issues as SlipIssue[] | undefined) ?? [] };
 }
 
 export interface SaveResult {
@@ -203,6 +212,7 @@ export async function createTaxDocument(patch: TaxDocPatch): Promise<SaveResult>
 export interface ReviewSlip {
   fields: SlipFields;
   status: string; // "pending" | "confirmed" | "rejected"
+  issues: SlipIssue[];
 }
 
 // Load a saved tax document as SlipFields for the OCR-review screen — used by the
@@ -213,7 +223,7 @@ export async function getReviewSlip(id: string): Promise<ReviewSlip | null> {
   const { data, error } = await supabase
     .from("tax_documents")
     .select(
-      "status, payer_name, payer_tax_id, income_subtype, gross_amount, wht_amount, wht_rate, pay_date, doc_ref, tax_year, bond_id",
+      "status, payer_name, payer_tax_id, income_subtype, gross_amount, wht_amount, wht_rate, pay_date, doc_ref, tax_year, bond_id, ocr_raw",
     )
     .eq("id", id)
     .maybeSingle();
@@ -234,6 +244,7 @@ export async function getReviewSlip(id: string): Promise<ReviewSlip | null> {
       : null;
   return {
     status: (data.status as string) ?? "pending",
+    issues: ((data.ocr_raw as { issues?: SlipIssue[] } | null)?.issues ?? []) as SlipIssue[],
     fields: {
       payer_name: data.payer_name,
       payer_tax_id: data.payer_tax_id,
