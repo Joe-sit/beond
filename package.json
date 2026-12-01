@@ -16,7 +16,7 @@
   "dependencies": {
     "@heroui/react": "^3.2.1",
     "@internationalized/date": "^3.12.2",
-    "@line/liff": "^2.29.1",
+    "@line/liff": "^2.32.0",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@react-three/rapier": "^2.2.0",
