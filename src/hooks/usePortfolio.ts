@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { supabase, supabaseEnabled } from "../lib/supabase";
 import { getAnnualIncome } from "../lib/taxSettings";
+import { healStalePayouts } from "../lib/holdings";
 import {
   type AllocationHolding,
   type TimelineMonth,
@@ -318,8 +319,11 @@ export function useHoldings(): {
   return { holdings, loading, error, refetch: load };
 }
 
+let payoutsHealed = false;
+
 // Twelve-month payout timeline (BE year). Real data only; live-refreshes on
 // payouts changes so adding a bond updates it in real time.
+
 export function useTimeline(): {
   months: TimelineMonth[];
   loading: boolean;
@@ -331,6 +335,12 @@ export function useTimeline(): {
   const load = useCallback(async () => {
     if (!supabaseEnabled || !supabase) return;
     if (!sessionReady) return; // stay on skeleton until signed in; auth listener refetches
+    // Once per session: rebuild payouts left behind by a corrected bond row
+    // (lib/holdings healStalePayouts) before drawing them.
+    if (!payoutsHealed) {
+      payoutsHealed = true;
+      await healStalePayouts();
+    }
     const { data, error } = await supabase
       .from("payouts")
       .select(

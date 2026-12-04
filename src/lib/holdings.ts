@@ -86,3 +86,53 @@ export async function createBondHolding(
     if (payErr) throw payErr;
   }
 }
+
+// The bonds row is a shared catalog: when its facts are corrected later (an
+// edit, a better source), only the editor's own holding gets its payouts
+// rebuilt — everyone else keeps a schedule derived from the old facts. ORI284C
+// was added as semi-annual, later fixed to quarterly, and its holders kept 4
+// coupons of a 7-coupon bond. So on load, rebuild any of this user's holdings
+// whose stored payout dates no longer match the bond's derived calendar.
+// Returns true when something was rebuilt (the caller re-reads).
+export async function healStalePayouts(): Promise<boolean> {
+  if (!supabase) return false;
+  const { data, error } = await supabase
+    .from("holdings")
+    .select("id, face_value, bonds(issue_date, maturity_date, coupon_freq, coupon_rate), payouts(payout_date)");
+  if (error || !data) return false;
+  type Row = {
+    id: string;
+    face_value: number;
+    bonds: { issue_date: string | null; maturity_date: string | null; coupon_freq: number | null; coupon_rate: number | null } | null;
+    payouts: { payout_date: string }[];
+  };
+  let healed = false;
+  for (const h of data as unknown as Row[]) {
+    const b = h.bonds;
+    // Only when the catalog is sure of the calendar.
+    if (!b?.maturity_date || !b.coupon_freq || b.coupon_rate == null) continue;
+    const schedule = deriveCouponSchedule({
+      issueDate: b.issue_date,
+      maturityDate: b.maturity_date,
+      termYears: null,
+      frequency: b.coupon_freq,
+      couponRate: Number(b.coupon_rate),
+      faceValue: Number(h.face_value),
+    });
+    if (!schedule.length) continue;
+    const stored = h.payouts.map((p) => p.payout_date.slice(0, 10)).sort().join();
+    if (stored === schedule.map((p) => p.date).join()) continue;
+    const { error: delErr } = await supabase.from("payouts").delete().eq("holding_id", h.id);
+    if (delErr) continue;
+    const { error: payErr } = await supabase.from("payouts").insert(
+      schedule.map((p) => ({
+        holding_id: h.id,
+        installment: p.installment,
+        amount: p.amount,
+        payout_date: p.date,
+      })),
+    );
+    if (!payErr) healed = true;
+  }
+  return healed;
+}

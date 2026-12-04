@@ -1476,6 +1476,7 @@ function BuildingChart({
   const curBeYear = String(now.getFullYear() + 543);
 
   const focusYear = months[activeIdx]?.year;
+  const chartYears = [...new Set(months.map((m) => m.year))];
   // Show all 12 months of the focused year (empty ones render a faint
   // placeholder cube); the camera tour, though, only visits months with income.
   const items = months
@@ -1615,6 +1616,27 @@ function BuildingChart({
                 {label}
               </button>
             ))}
+            {/* Year picker — the chart shows one year at a time, but the timeline
+                runs to the last coupon of the longest-dated bond. */}
+            {chartYears.length > 1 && (
+              <>
+                <span className="mx-1 h-5 w-px bg-black/10" />
+                {chartYears.map((y) => (
+                  <button
+                    key={y}
+                    onClick={() => {
+                      const inYear = months.map((m, i) => ({ m, i })).filter(({ m }) => m.year === y);
+                      onSelect((inYear.find(({ m }) => m.payouts.length > 0) ?? inYear[0]).i);
+                    }}
+                    className={`flex-1 rounded-full px-3 py-1 text-base font-medium transition lg:flex-none ${
+                      focusYear === y ? "bg-[#43507F] text-white" : "text-ink/70 hover:bg-[#F0F2F7]"
+                    }`}
+                  >
+                    {locYear(y, lang)}
+                  </button>
+                ))}
+              </>
+            )}
           </div>
         </div>
       )}
