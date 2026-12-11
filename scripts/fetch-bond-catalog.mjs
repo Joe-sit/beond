@@ -1,6 +1,9 @@
 // Fetches the full SEC bond catalog and writes the active (not-yet-matured)
 // bonds to public/bond-catalog.json for instant client-side search.
-// Usage: npm run fetch:bonds   (needs SEC_API_KEY in .env.local)
+// Usage: npm run fetch:bonds
+//   - with SEC_API_KEY (env var or .env.local): calls api.sec.or.th directly
+//   - else with SEC_PROXY_BASE: goes through the public `sec-api` Supabase edge
+//     function, which injects the key server-side (no secret needed here)
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -15,9 +18,34 @@ function readKey() {
   }
 }
 const key = readKey();
-if (!key) {
-  console.error("SEC_API_KEY missing (set env var or .env.local)");
+const proxyBase = process.env.SEC_PROXY_BASE?.trim().replace(/\/+$/, "");
+if (!key && !proxyBase) {
+  console.error("SEC_API_KEY missing (set env var or .env.local), and no SEC_PROXY_BASE fallback");
   process.exit(1);
+}
+const SEC_BASE = key ? "https://api.sec.or.th" : proxyBase;
+const HEADERS = key ? { "Ocp-Apim-Subscription-Key": key } : {};
+console.log(key ? "using SEC API directly" : `using proxy ${proxyBase}`);
+
+// Fetch one page, retrying transient failures. Any page that still fails
+// aborts the run: writing a partial catalog would silently drop bonds.
+async function getPage(path) {
+  for (let attempt = 1; ; attempt++) {
+    let why;
+    try {
+      const res = await fetch(`${SEC_BASE}${path}`, { headers: HEADERS });
+      if (res.ok) return await res.json();
+      why = `HTTP ${res.status}`;
+      if (res.status < 500 && res.status !== 429) attempt = 3; // not transient
+    } catch (e) {
+      why = e.message;
+    }
+    if (attempt >= 3) {
+      console.error(`${path} failed: ${why}`);
+      process.exit(1);
+    }
+    await new Promise((r) => setTimeout(r, 2000 * attempt));
+  }
 }
 
 // Parse coupon payment frequency (payments/year) from SEC coupon text.
@@ -48,15 +76,9 @@ const issuerMap = new Map();
 {
   let ic = null;
   for (;;) {
-    const url =
-      "https://api.sec.or.th/v2/bond/issuers?page_size=100" +
-      (ic ? `&next_cursor=${encodeURIComponent(ic)}` : "");
-    const res = await fetch(url, { headers: { "Ocp-Apim-Subscription-Key": key } });
-    if (!res.ok) {
-      console.error(`issuers page failed: HTTP ${res.status}`);
-      break;
-    }
-    const body = await res.json();
+    const body = await getPage(
+      "/v2/bond/issuers?page_size=100" + (ic ? `&next_cursor=${encodeURIComponent(ic)}` : ""),
+    );
     for (const r of body.items ?? []) {
       if (r.company_id) issuerMap.set(r.company_id, r.company_name_th || r.company_name_en);
     }
@@ -72,17 +94,9 @@ let cursor = null;
 let pages = 0;
 
 for (;;) {
-  const url =
-    "https://api.sec.or.th/v2/bond/features?page_size=100" +
-    (cursor ? `&next_cursor=${encodeURIComponent(cursor)}` : "");
-  const res = await fetch(url, {
-    headers: { "Ocp-Apim-Subscription-Key": key },
-  });
-  if (!res.ok) {
-    console.error(`page ${pages + 1} failed: HTTP ${res.status}`);
-    break;
-  }
-  const body = await res.json();
+  const body = await getPage(
+    "/v2/bond/features?page_size=100" + (cursor ? `&next_cursor=${encodeURIComponent(cursor)}` : ""),
+  );
   pages++;
   for (const r of body.items ?? []) {
     if (!r.thaibma_symbol) continue;
@@ -106,6 +120,11 @@ for (;;) {
   if (pages % 20 === 0) console.log(`…page ${pages}, active so far ${items.length}`);
   cursor = body.next_cursor ?? null;
   if (!cursor) break;
+}
+
+if (items.length === 0) {
+  console.error("no active bonds returned — refusing to overwrite the catalog");
+  process.exit(1);
 }
 
 writeFileSync(
