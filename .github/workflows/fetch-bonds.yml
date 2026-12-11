@@ -32,6 +32,9 @@ jobs:
       - name: Fetch bond catalog
         env:
           SEC_API_KEY: ${{ secrets.SEC_API_KEY }}
+          # Used when the SEC_API_KEY secret isn't set: the public sec-api edge
+          # function holds the key server-side (same proxy the web app uses).
+          SEC_PROXY_BASE: https://cxyfdedtoqctroqwilxl.supabase.co/functions/v1/sec-api
         run: npm run fetch:bonds
 
       - name: Commit if the catalog changed

@@ -242,38 +242,47 @@ export function catalogUpdatedAt(): number | null {
   return catalogAt;
 }
 
-// Admin-uploaded snapshot in Supabase Storage (refreshed from the dashboard);
-// falls back to the build-time bundle. Loading the Storage copy first means an
-// admin import goes live without a redeploy.
+// Two snapshots can exist: the admin-uploaded copy in Supabase Storage
+// (refreshed from the dashboard, live without a redeploy) and the build-time
+// bundle (refreshed weekly by the fetch-bonds GitHub Action). Load both and use
+// whichever is newer by its `at` timestamp, so a stale Storage upload never
+// hides a fresher bundled catalog (or vice versa).
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const CATALOG_SOURCES = [
   SUPABASE_URL ? `${SUPABASE_URL}/storage/v1/object/public/catalog/bond-catalog.json` : null,
   "/bond-catalog.json",
 ].filter((u): u is string => !!u);
 
+type CatalogSnapshot = { items: BondCandidate[]; at: number | null };
+
+async function loadSnapshot(src: string): Promise<CatalogSnapshot | null> {
+  try {
+    const res = await fetch(src, { cache: "no-cache" });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { items?: BondCandidate[]; at?: number } | null;
+    return body?.items?.length ? { items: body.items, at: body.at ?? null } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function ensureCatalog(): void {
   if (catalog || catalogPromise) return;
   catalogPromise = (async () => {
-    for (const src of CATALOG_SOURCES) {
-      try {
-        const res = await fetch(src, { cache: "no-cache" });
-        if (!res.ok) continue;
-        const body = (await res.json()) as { items?: BondCandidate[]; at?: number } | null;
-        if (body?.items?.length) {
-          // Older snapshots stored coupon.rate verbatim, which for floating-rate
-          // bonds is a long descriptive string. Coerce to a clean number (or
-          // null) so the UI never renders a paragraph in a "5.8%" slot.
-          catalog = body.items.filter(isActive).map((c) => ({
-            ...c,
-            couponRate: parseCouponRate(c.couponRate as number | string | null),
-          }));
-          catalogAt = body.at ?? null;
-          return;
-        }
-      } catch {
-        /* try the next source */
-      }
-    }
+    const snaps = (await Promise.all(CATALOG_SOURCES.map(loadSnapshot))).filter(
+      (s): s is CatalogSnapshot => !!s,
+    );
+    if (!snaps.length) return;
+    // Newest wins; on a tie (or missing timestamps) keep source order.
+    const best = snaps.reduce((a, b) => ((b.at ?? 0) > (a.at ?? 0) ? b : a));
+    // Older snapshots stored coupon.rate verbatim, which for floating-rate
+    // bonds is a long descriptive string. Coerce to a clean number (or
+    // null) so the UI never renders a paragraph in a "5.8%" slot.
+    catalog = best.items.filter(isActive).map((c) => ({
+      ...c,
+      couponRate: parseCouponRate(c.couponRate as number | string | null),
+    }));
+    catalogAt = best.at;
   })().finally(() => {
     catalogPromise = null;
   });
