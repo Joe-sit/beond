@@ -50,8 +50,8 @@ const PROCESSORS: Processor[] = [
   {
     name: { th: "แพลตฟอร์มแชท (LINE)", en: "Chat platform (LINE)" },
     role: {
-      th: "เข้าสู่ระบบด้วย LINE และการรับส่งข้อความกับบัญชีทางการ beond",
-      en: "LINE Login and messaging with the beond official account",
+      th: "เข้าสู่ระบบด้วย LINE การรับส่งข้อความกับบัญชีทางการ beond และการแจ้งเตือนทีมงานเมื่อคุณส่งข้อความหา support ซึ่งมีชื่อและเนื้อหาข้อความของคุณ",
+      en: "LINE Login, messaging with the beond official account, and alerting our team when you contact support, including your name and message",
     },
     where: { th: "ญี่ปุ่น / ไทย", en: "Japan / Thailand" },
   },

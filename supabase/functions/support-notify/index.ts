@@ -4,8 +4,8 @@
 //   POST (no body) → { notified }
 //
 // Nothing in the request is trusted: the function looks up the caller's own
-// newest message, so it cannot be used to push arbitrary text. The message text
-// stays out of LINE; the push carries only the name and a link.
+// newest message. The push carries the name, the message (cut at 500 characters)
+// and a link. The privacy policy tells users their message passes through LINE.
 //
 // Env: SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY injected automatically.
 //      ADMIN_LINE_IDS, LINE_MESSAGING_ACCESS_TOKEN (required).
@@ -18,6 +18,7 @@ const LINE_TOKEN = Deno.env.get("LINE_MESSAGING_ACCESS_TOKEN") ?? "";
 const INBOX_URL = "https://beond-dashboard.vercel.app/admin/support?openExternalBrowser=1";
 // Several messages in a row are one push, unless an admin has answered since.
 const QUIET_MS = 10 * 60_000;
+const PREVIEW_MAX = 500;
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { autoRefreshToken: false, persistSession: false },
@@ -58,7 +59,7 @@ Deno.serve(async (req) => {
 
   const { data: recent, error } = await admin
     .from("support_messages")
-    .select("id, from_admin, notified_at")
+    .select("id, from_admin, body, notified_at")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(50);
@@ -86,7 +87,9 @@ Deno.serve(async (req) => {
   if (!claimed?.length) return json(200, { notified: false });
 
   const { data: user } = await admin.from("users").select("display_name").eq("id", userId).maybeSingle();
-  const text = `มีข้อความ support ใหม่จาก ${user?.display_name ?? "ผู้ใช้"}\n\nเปิดอ่านและตอบ\n${INBOX_URL}`;
+  const chars = [...newest.body]; // by code point, so an emoji is never cut in half
+  const preview = chars.length > PREVIEW_MAX ? `${chars.slice(0, PREVIEW_MAX).join("")}…` : newest.body;
+  const text = `ข้อความ support จาก ${user?.display_name ?? "ผู้ใช้"}\n\n${preview}\n\nเปิดอ่านและตอบ\n${INBOX_URL}`;
   const sent = await Promise.all(ADMIN_LINE_IDS.map((id) => linePush(id, text)));
   const notified = sent.some(Boolean);
   // Nobody was reached, so let the next message try again.
