@@ -56,6 +56,8 @@ export async function sendMyMessage(body: string): Promise<void> {
   if (!supabase) throw new Error("offline");
   const { error } = await supabase.from("support_messages").insert({ body });
   if (error) throw new Error(error.message);
+  // Best effort: the message is saved, and waits in the inbox either way.
+  void supabase.functions.invoke("support-notify", { method: "POST" }).catch(() => {});
 }
 
 export async function markRepliesRead(): Promise<void> {
