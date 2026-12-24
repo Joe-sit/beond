@@ -4,8 +4,8 @@
 //   POST (no body) → { notified }
 //
 // Nothing in the request is trusted: the function looks up the caller's own
-// newest message. The push carries the name, the message (cut at 500 characters)
-// and a link. The privacy policy tells users their message passes through LINE.
+// messages that have not been pushed yet. The push carries the name, the text
+// (cut at 500 characters) and a link. The privacy policy tells users their message passes through LINE.
 //
 // Env: SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY injected automatically.
 //      ADMIN_LINE_IDS, LINE_MESSAGING_ACCESS_TOKEN (required).
@@ -16,8 +16,8 @@ const ADMIN_LINE_IDS = (Deno.env.get("ADMIN_LINE_IDS") ?? "").split(",").map((s)
 const LINE_TOKEN = Deno.env.get("LINE_MESSAGING_ACCESS_TOKEN") ?? "";
 // Opens in the phone's browser, where the admin is already signed in.
 const INBOX_URL = "https://beond-dashboard.vercel.app/admin/support?openExternalBrowser=1";
-// Several messages in a row are one push, unless an admin has answered since.
-const QUIET_MS = 10 * 60_000;
+// How far back to pick up messages whose own push failed or never ran.
+const CATCH_UP_MS = 10 * 60_000;
 const PREVIEW_MAX = 500;
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
@@ -57,42 +57,35 @@ Deno.serve(async (req) => {
   const userId = auth?.user?.app_metadata?.public_user_id as string | undefined;
   if (!userId) return json(401, { error: "unauthenticated" });
 
-  const { data: recent, error } = await admin
+  // Claim and read in one statement, so a message is pushed once even when two
+  // calls overlap, and two quick messages are never lost between them.
+  const { data: claimed, error } = await admin
     .from("support_messages")
-    .select("id, from_admin, body, notified_at")
+    .update({ notified_at: new Date().toISOString() })
     .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(50);
+    .eq("from_admin", false)
+    .is("notified_at", null)
+    .gt("created_at", new Date(Date.now() - CATCH_UP_MS).toISOString())
+    .select("id, body, created_at");
   if (error) {
     console.error("support-notify:", error);
     return json(500, { error: "lookup failed" });
   }
-
-  const newest = recent?.[0];
-  if (!newest || newest.from_admin || newest.notified_at) return json(200, { notified: false });
-  const answered = recent.findIndex((m) => m.from_admin);
-  const unanswered = answered === -1 ? recent : recent.slice(0, answered);
-  const quietSince = Date.now() - QUIET_MS;
-  if (unanswered.some((m) => m.notified_at && Date.parse(m.notified_at) > quietSince)) {
-    return json(200, { notified: false });
-  }
-
-  // Claim first: of two simultaneous calls, only one gets the row back.
-  const { data: claimed } = await admin
-    .from("support_messages")
-    .update({ notified_at: new Date().toISOString() })
-    .eq("id", newest.id)
-    .is("notified_at", null)
-    .select("id");
-  if (!claimed?.length) return json(200, { notified: false });
+  if (!claimed.length) return json(200, { notified: false });
 
   const { data: user } = await admin.from("users").select("display_name").eq("id", userId).maybeSingle();
-  const chars = [...newest.body]; // by code point, so an emoji is never cut in half
-  const preview = chars.length > PREVIEW_MAX ? `${chars.slice(0, PREVIEW_MAX).join("")}…` : newest.body;
+  const body = claimed
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map((m) => m.body)
+    .join("\n");
+  const chars = [...body]; // by code point, so an emoji is never cut in half
+  const preview = chars.length > PREVIEW_MAX ? `${chars.slice(0, PREVIEW_MAX).join("")}…` : body;
   const text = `ข้อความ support จาก ${user?.display_name ?? "ผู้ใช้"}\n\n${preview}\n\nเปิดอ่านและตอบ\n${INBOX_URL}`;
   const sent = await Promise.all(ADMIN_LINE_IDS.map((id) => linePush(id, text)));
   const notified = sent.some(Boolean);
   // Nobody was reached, so let the next message try again.
-  if (!notified) await admin.from("support_messages").update({ notified_at: null }).eq("id", newest.id);
+  if (!notified) {
+    await admin.from("support_messages").update({ notified_at: null }).in("id", claimed.map((m) => m.id));
+  }
   return json(200, { notified });
 });
