@@ -1,5 +1,6 @@
 // beond — admin CRUD for Q&A threads (public.qa_threads). Backs /admin/qa.
 //
+//   POST { action: "check" }                → { admin }    (any caller)
 //   POST { action: "list" }                 → { threads }  (drafts included)
 //   POST { action: "save", thread: {...} }  → { thread }   (no id = create)
 //   POST { action: "delete", id }           → { ok }
@@ -42,8 +43,6 @@ const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json(405, { error: "method not allowed" });
-  if (!(await isAdmin(req))) return json(403, { error: "forbidden" });
-
   // deno-lint-ignore no-explicit-any
   let body: any;
   try {
@@ -51,6 +50,12 @@ Deno.serve(async (req) => {
   } catch {
     return json(400, { error: "invalid JSON" });
   }
+
+  const allowed = await isAdmin(req);
+  // Lets the app decide whether to show admin links. Reveals only the caller's
+  // own status; everything below stays closed to non-admins.
+  if (body?.action === "check") return json(200, { admin: allowed });
+  if (!allowed) return json(403, { error: "forbidden" });
 
   if (body?.action === "list") {
     const { data, error } = await admin.from("qa_threads").select("*").order("updated_at", { ascending: false });

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { IconChevronLeft, IconPlus } from "@tabler/icons-react";
 import { Blocks } from "../Learn";
+import { useT } from "../../lib/i18n";
 import { excerpt, parseAnswer, thaiDate, useQaThreads, type QaThread } from "../../lib/qa";
 
 /** Published Q&A threads, read inside the dashboard. Same content as /learn/qa. */
 export default function QaView({ isAdmin }: { isAdmin: boolean }) {
+  const t = useT();
   const [open, setOpen] = useState<QaThread | null>(null);
   const { threads, failed } = useQaThreads();
 
@@ -34,7 +36,7 @@ export default function QaView({ isAdmin }: { isAdmin: boolean }) {
   return (
     <section className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-3xl bg-white p-5 lg:p-8">
       <header className="flex shrink-0 items-center justify-between gap-4">
-        <h1 className="text-2xl text-ink">กระทู้ถามตอบ</h1>
+        <h1 className="text-2xl text-ink">{t("nav_qa")}</h1>
         {isAdmin && (
           <a
             href="/admin/qa"
@@ -54,14 +56,14 @@ export default function QaView({ isAdmin }: { isAdmin: boolean }) {
           </p>
         )}
         <ul className="divide-y divide-line-soft">
-          {threads?.map((t) => (
-            <li key={t.id}>
+          {threads?.map((thread) => (
+            <li key={thread.id}>
               <button
-                onClick={() => setOpen(t)}
+                onClick={() => setOpen(thread)}
                 className="w-full rounded-2xl px-2 py-4 text-left transition hover:bg-black/5"
               >
-                <h2 className="text-base leading-snug text-ink">{t.question}</h2>
-                <p className="mt-1 text-sm leading-7 text-ink/60">{excerpt(t.answer)}</p>
+                <h2 className="text-base leading-snug text-ink">{thread.question}</h2>
+                <p className="mt-1 text-sm leading-7 text-ink/60">{excerpt(thread.answer)}</p>
               </button>
             </li>
           ))}
