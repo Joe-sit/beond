@@ -25,6 +25,7 @@ import {
   type HealthResult,
   type ServiceStatus,
 } from "../lib/health";
+import AdminTabs from "./AdminTabs";
 import { fetchUncataloguedBonds, type CatalogAuditResult } from "../lib/catalogAudit";
 import { parseCatalogFile, diffCatalog, importCatalog, type CatalogItem, type CatalogDiff } from "../lib/catalogImport";
 
@@ -310,6 +311,7 @@ export default function AdminDashboard() {
   return (
     <div className="min-h-screen bg-[#F6F4F1] px-5 py-6">
       <div className="mx-auto max-w-5xl">
+        <AdminTabs active="/admin" />
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">

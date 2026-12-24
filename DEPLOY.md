@@ -32,6 +32,10 @@ are public/client-safe (RLS protects the DB):
 ## 4. Browser extension (e-filing)
 - Add the Vercel prod domain to the extension `manifest.json` host/match list.
 
+## 5. Q&A threads (`/admin/qa` → `/learn/qa`)
+- `supabase db push` (migration `0038_qa_threads.sql`), or paste it in the SQL editor.
+- `supabase functions deploy qa-admin` — uses the existing `ADMIN_LINE_IDS` secret.
+
 ## Already done / no action
 - Edge fns `line-webhook` (Typhoon OCR), `health`, `ocr-extract`, `line-auth`
   deployed; secrets set; CORS = `*`.
