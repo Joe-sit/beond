@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { supabase } from "./supabase";
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -39,6 +39,46 @@ export function usePolling(job: () => void, every = POLL_MS) {
   }, [every]);
 }
 
+/**
+ * Run as soon as a message is written. `mine` watches the caller's own rows;
+ * `inbox` listens for the empty ping admins get. usePolling stays on beside it
+ * for when the socket is down. At most one run a second, never dropping the last.
+ */
+export function useLiveSupport(source: "mine" | "inbox", job: () => void) {
+  const id = useId();
+  const latest = useRef(job);
+  useEffect(() => {
+    latest.current = job;
+  });
+  useEffect(() => {
+    if (!supabase) return;
+    let last = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        last = Date.now();
+        latest.current();
+      }, Math.max(0, last + 1000 - Date.now()));
+    };
+    const channel =
+      source === "mine"
+        ? supabase
+            .channel(`support-mine-${id}`)
+            .on("postgres_changes", { event: "INSERT", schema: "public", table: "support_messages" }, run)
+        : supabase.channel("support-inbox").on("broadcast", { event: "changed" }, run);
+    // Reconnecting may have skipped messages, so load once whenever it joins.
+    channel.subscribe((status) => {
+      if (status === "SUBSCRIBED") run();
+    });
+    return () => {
+      clearTimeout(timer);
+      void supabase?.removeChannel(channel);
+    };
+  }, [source, id]);
+}
+
 // ── User side: row-level security scopes every query to the caller ──────────
 
 export async function loadMyMessages(): Promise<SupportMessage[]> {
@@ -68,10 +108,10 @@ export async function markRepliesRead(): Promise<void> {
     .is("read_at", null);
 }
 
-/** Replies the user has not opened yet. Checked once a minute. */
+/** Replies the user has not opened yet. */
 export function useUnreadReplies(viewing: boolean): number {
   const [count, setCount] = useState(0);
-  usePolling(() => {
+  const check = () => {
     if (!supabase || viewing) return;
     void supabase
       .from("support_messages")
@@ -79,7 +119,9 @@ export function useUnreadReplies(viewing: boolean): number {
       .eq("from_admin", true)
       .is("read_at", null)
       .then(({ count: n }) => setCount(n ?? 0));
-  }, 60_000);
+  };
+  usePolling(check, 60_000);
+  useLiveSupport("mine", check);
   return viewing ? 0 : count;
 }
 

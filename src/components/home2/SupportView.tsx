@@ -1,7 +1,7 @@
 import { useState } from "react";
 import ChatThread from "../ChatThread";
 import { useT } from "../../lib/i18n";
-import { loadMyMessages, markRepliesRead, sendMyMessage, usePolling, type SupportMessage } from "../../lib/support";
+import { loadMyMessages, markRepliesRead, sendMyMessage, useLiveSupport, usePolling, type SupportMessage } from "../../lib/support";
 
 /** Support chat, user side. Answered by an admin at /admin/support. */
 export default function SupportView() {
@@ -20,6 +20,7 @@ export default function SupportView() {
     }
   };
   usePolling(() => void load());
+  useLiveSupport("mine", () => void load());
 
   const send = async (body: string) => {
     try {
