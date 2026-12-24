@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { IconChevronLeft } from "@tabler/icons-react";
 import { ARTICLES, Blocks, UPDATED, type Article } from "../Learn";
+import { excerpt, parseAnswer, thaiDate, useQaThreads } from "../../lib/qa";
+
+/** What the reading view needs, whether it came from a guide or a Q&A thread. */
+type Reading = Pick<Article, "title" | "blocks"> & { meta: string; lead?: string };
 
 /**
  * The tax guides, inside the dashboard.
@@ -10,7 +14,8 @@ import { ARTICLES, Blocks, UPDATED, type Article } from "../Learn";
  * swapped in place rather than routed, so the sidebar and the session stay put.
  */
 export default function LearnView() {
-  const [open, setOpen] = useState<Article | null>(null);
+  const [open, setOpen] = useState<Reading | null>(null);
+  const { threads } = useQaThreads();
 
   if (!open) {
     return (
@@ -24,11 +29,19 @@ export default function LearnView() {
           </p>
         </header>
 
-        <ul className="mt-6 grid min-h-0 flex-1 content-start gap-4 overflow-y-auto lg:grid-cols-3">
+        <div className="mt-6 min-h-0 flex-1 overflow-y-auto">
+        <ul className="grid gap-4 lg:grid-cols-3">
           {ARTICLES.map((a) => (
             <li key={a.slug}>
               <button
-                onClick={() => setOpen(a)}
+                onClick={() =>
+                  setOpen({
+                    title: a.title,
+                    meta: `อัปเดต ${UPDATED} · อ่าน ${a.minutes} นาที`,
+                    lead: a.description,
+                    blocks: a.blocks,
+                  })
+                }
                 className="flex h-full w-full flex-col rounded-2xl border border-line p-5 text-left transition hover:bg-black/5"
               >
                 <h2 className="text-base leading-snug text-ink">{a.title}</h2>
@@ -38,6 +51,32 @@ export default function LearnView() {
             </li>
           ))}
         </ul>
+
+        {threads && threads.length > 0 && (
+          <>
+            <h2 className="mt-8 text-lg text-ink">ถามตอบ</h2>
+            <ul className="mt-2 divide-y divide-line-soft">
+              {threads.map((t) => (
+                <li key={t.id}>
+                  <button
+                    onClick={() =>
+                      setOpen({
+                        title: t.question,
+                        meta: `อัปเดต ${thaiDate(t.updated_at)}`,
+                        blocks: parseAnswer(t.answer),
+                      })
+                    }
+                    className="w-full rounded-2xl px-2 py-4 text-left transition hover:bg-black/5"
+                  >
+                    <h3 className="text-base leading-snug text-ink">{t.question}</h3>
+                    <p className="mt-1 text-sm leading-7 text-ink/60">{excerpt(t.answer)}</p>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        </div>
       </section>
     );
   }
@@ -58,9 +97,9 @@ export default function LearnView() {
         <div className="mx-auto max-w-[46rem]">
           <h1 className="text-2xl leading-snug text-ink">{open.title}</h1>
           <p className="mt-2 text-sm text-ink/45">
-            อัปเดต {UPDATED} · อ่าน {open.minutes} นาที
+            {open.meta}
           </p>
-          <p className="mt-5 text-[15px] leading-8 text-ink/70">{open.description}</p>
+          {open.lead && <p className="mt-5 text-[15px] leading-8 text-ink/70">{open.lead}</p>}
           <Blocks blocks={open.blocks} />
         </div>
       </article>

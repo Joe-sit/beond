@@ -36,7 +36,6 @@ async function authorizeAdmin(req: Request): Promise<string | null> {
   if (error || !data.user) return null;
   const lineId =
     (data.user.app_metadata?.line_user_id as string | undefined) ??
-    (data.user.user_metadata?.line_user_id as string | undefined) ??
     null;
   if (lineId && ADMIN_LINE_IDS.includes(lineId)) return lineId;
   const pubId = data.user.app_metadata?.public_user_id as string | undefined;
