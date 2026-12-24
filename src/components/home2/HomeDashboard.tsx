@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence, useAnimationControls } from "motion/react";
-import { IconChevronLeft, IconChevronRight, IconEye, IconEyeOff, IconInfoCircle, IconCheck, IconCircleDotted, IconRestore, IconLogout, IconSettings, IconUser, IconPlus, IconHome, IconReportAnalytics, IconPuzzle, IconReceiptTax, IconShieldLock, IconBook } from "@tabler/icons-react";
+import { IconChevronLeft, IconChevronRight, IconEye, IconEyeOff, IconInfoCircle, IconCheck, IconCircleDotted, IconRestore, IconLogout, IconSettings, IconUser, IconPlus, IconHome, IconReportAnalytics, IconPuzzle, IconReceiptTax, IconShieldLock, IconBook, IconMessageQuestion } from "@tabler/icons-react";
 import { toast, Toast } from "@heroui/react";
 import type { AuthProfile } from "../../lib/auth";
 import { useIsAdmin } from "../../lib/adminAccess";
 import { ensureCatalog } from "../../lib/secApi";
 import AdSlot from "../AdSlot";
 import LearnView from "./LearnView";
+import QaView from "./QaView";
 import { guardShellSizing } from "../../lib/adGuard";
 import {
   usePortfolioStats,
@@ -188,7 +189,7 @@ export default function HomeDashboard({ profile, onLogout }: { profile: AuthProf
   }, [payoutMonths]);
 
   const [monthIdx, setMonthIdx] = useState<number | null>(null);
-  const [view, setView] = useState<"home" | "annual" | "tax_base" | "learn" | "settings">("home"); // sidebar page
+  const [view, setView] = useState<"home" | "annual" | "tax_base" | "learn" | "qa" | "settings">("home"); // sidebar page
   const [addHover, setAddHover] = useState(false); // show add-bond art on button hover
   const [holdingHover, setHoldingHover] = useState<string | null>(null); // list row → show invested value
   const [hideValue, setHideValue] = useState(false); // mask the portfolio total
@@ -197,7 +198,7 @@ export default function HomeDashboard({ profile, onLogout }: { profile: AuthProf
   const [editHolding, setEditHolding] = useState<HoldingDetail | null>(null);
 
   // Sidebar nav: leave any nested add/edit page before switching the view.
-  const navTo = (v: "home" | "annual" | "tax_base" | "learn" | "settings") => {
+  const navTo = (v: "home" | "annual" | "tax_base" | "learn" | "qa" | "settings") => {
     setAddBondOpen(false);
     setEditHolding(null);
     setView(v);
@@ -619,6 +620,17 @@ export default function HomeDashboard({ profile, onLogout }: { profile: AuthProf
             <IconBook size={20} stroke={1.75} />
             {t("nav_learn")}
           </button>
+          {/* Q&A threads, written by an admin at /admin/qa. */}
+          <button
+            onClick={() => navTo("qa")}
+            aria-current={view === "qa" && !addBondOpen && !editHolding ? "page" : undefined}
+            className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition ${
+              view === "qa" ? "bg-[#43507F]/10 text-[#43507F]" : "text-ink/60 hover:bg-black/5 hover:text-ink"
+            }`}
+          >
+            <IconMessageQuestion size={20} stroke={1.75} />
+            {t("nav_qa")}
+          </button>
           {/* Admin — only shown to allow-listed admins; the /admin page + its
               endpoints re-check server-side. */}
           {isAdmin && (
@@ -760,9 +772,13 @@ export default function HomeDashboard({ profile, onLogout }: { profile: AuthProf
         <main className="flex min-h-0 w-full flex-1 overflow-hidden p-3 pb-20 lg:p-6 lg:pb-6">
           <LearnView />
         </main>
+      ) : view === "qa" ? (
+        <main className="flex min-h-0 w-full flex-1 overflow-hidden p-3 pb-20 lg:p-6 lg:pb-6">
+          <QaView isAdmin={isAdmin} />
+        </main>
       ) : view === "settings" ? (
         <main className="min-h-0 w-full flex-1 overflow-hidden p-3 pb-20 lg:p-6 lg:pb-6">
-          <SettingsView profile={profile} onLogout={onLogout} onReplayIntro={replayIntro} />
+          <SettingsView profile={profile} onLogout={onLogout} onReplayIntro={replayIntro} onOpen={navTo} isAdmin={isAdmin} />
         </main>
       ) : showOnboarding ? (
         // The dashboard itself, and only it, waits behind setup: the other pages

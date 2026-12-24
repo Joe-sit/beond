@@ -3,9 +3,11 @@ import { toast } from "@heroui/react";
 import {
   IconAlertTriangle,
   IconBell,
+  IconBook,
   IconBrandLine,
   IconChevronRight,
   IconLogout,
+  IconMessageQuestion,
   IconPlayerPlay,
   IconShieldLock,
   IconTrash,
@@ -22,10 +24,14 @@ export default function SettingsView({
   profile,
   onLogout,
   onReplayIntro,
+  onOpen,
+  isAdmin,
 }: {
   profile: AuthProfile;
   onLogout?: () => void;
   onReplayIntro?: () => void;
+  onOpen?: (view: "learn" | "qa") => void;
+  isAdmin?: boolean;
 }) {
   const t = useT();
   const lang = useLang();
@@ -131,6 +137,40 @@ export default function SettingsView({
             )}
           </div>
         </div>
+
+        {/* Pages the sidebar links to but the mobile tab bar has no room for. */}
+        {onOpen && (
+          <div className="flex flex-col divide-y divide-black/6 rounded-2xl border border-black/6 lg:hidden">
+            {([
+              { v: "learn", icon: IconBook, label: t("nav_learn") },
+              { v: "qa", icon: IconMessageQuestion, label: t("nav_qa") },
+            ] as const).map(({ v, icon: Icon, label }) => (
+              <button
+                key={v}
+                onClick={() => onOpen(v)}
+                className="flex items-center justify-between gap-4 p-4 text-left transition hover:bg-black/5"
+              >
+                <span className="flex items-center gap-3 text-sm font-medium text-ink">
+                  <Icon size={20} className="text-ink/50" />
+                  {label}
+                </span>
+                <IconChevronRight size={18} className="text-ink/30" />
+              </button>
+            ))}
+            {isAdmin && (
+              <a
+                href="/admin"
+                className="flex items-center justify-between gap-4 p-4 transition hover:bg-black/5"
+              >
+                <span className="flex items-center gap-3 text-sm font-medium text-ink">
+                  <IconShieldLock size={20} className="text-ink/50" />
+                  Admin
+                </span>
+                <IconChevronRight size={18} className="text-ink/30" />
+              </a>
+            )}
+          </div>
+        )}
 
         {/* ── OCR allowance ───────────────────────────────────────
             Reading a slip costs money and beond is free, so there is a ceiling.
