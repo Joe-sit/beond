@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "@heroui/react";
 import AdminDashboard from "./components/AdminDashboard";
-import AdminQa from "./components/AdminQa";
+import AdminSupport from "./components/AdminSupport";
 import DashboardSkeleton from "./components/DashboardSkeleton";
 import SidebarRail from "./components/home/SidebarRail";
 import HomeRework from "./components/home2/HomeRework";
@@ -233,8 +233,8 @@ function App() {
 
   // Internal ops route — same login gate (needs a session token for the health
   // edge fn), but a separate full-screen view instead of the user dashboard.
-  if (window.location.pathname.startsWith("/admin/qa")) {
-    return <AdminQa />;
+  if (window.location.pathname.startsWith("/admin/support")) {
+    return <AdminSupport />;
   }
   if (window.location.pathname.startsWith("/admin")) {
     return <AdminDashboard />;

@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence, useAnimationControls } from "motion/react";
-import { IconChevronLeft, IconChevronRight, IconEye, IconEyeOff, IconInfoCircle, IconCheck, IconCircleDotted, IconRestore, IconLogout, IconSettings, IconUser, IconPlus, IconHome, IconReportAnalytics, IconPuzzle, IconReceiptTax, IconShieldLock, IconBook, IconMessageQuestion } from "@tabler/icons-react";
+import { IconChevronLeft, IconChevronRight, IconEye, IconEyeOff, IconInfoCircle, IconCheck, IconCircleDotted, IconRestore, IconLogout, IconSettings, IconUser, IconPlus, IconHome, IconReportAnalytics, IconPuzzle, IconReceiptTax, IconShieldLock, IconBook, IconLifebuoy } from "@tabler/icons-react";
 import { toast, Toast } from "@heroui/react";
 import type { AuthProfile } from "../../lib/auth";
-import { useIsAdmin } from "../../lib/adminAccess";
+import { useAdminStatus } from "../../lib/adminAccess";
 import { ensureCatalog } from "../../lib/secApi";
 import AdSlot from "../AdSlot";
 import LearnView from "./LearnView";
-import QaView from "./QaView";
+import SupportView from "./SupportView";
+import { useUnreadReplies } from "../../lib/support";
 import { guardShellSizing } from "../../lib/adGuard";
 import {
   usePortfolioStats,
@@ -139,7 +140,7 @@ function popStyle(on: boolean, delay: number): React.CSSProperties {
 export default function HomeDashboard({ profile, onLogout }: { profile: AuthProfile; onLogout?: () => void }) {
   const t = useT();
   const lang = useLang();
-  const isAdmin = useIsAdmin();
+  const { isAdmin, waiting } = useAdminStatus();
   // Load the SEC catalog so issuer names resolve to their full registered form
   // (self-heals stale issuer strings on older bond rows).
   useEffect(() => { ensureCatalog(); }, []);
@@ -189,7 +190,7 @@ export default function HomeDashboard({ profile, onLogout }: { profile: AuthProf
   }, [payoutMonths]);
 
   const [monthIdx, setMonthIdx] = useState<number | null>(null);
-  const [view, setView] = useState<"home" | "annual" | "tax_base" | "learn" | "qa" | "settings">("home"); // sidebar page
+  const [view, setView] = useState<"home" | "annual" | "tax_base" | "learn" | "support" | "settings">("home"); // sidebar page
   const [addHover, setAddHover] = useState(false); // show add-bond art on button hover
   const [holdingHover, setHoldingHover] = useState<string | null>(null); // list row → show invested value
   const [hideValue, setHideValue] = useState(false); // mask the portfolio total
@@ -198,11 +199,13 @@ export default function HomeDashboard({ profile, onLogout }: { profile: AuthProf
   const [editHolding, setEditHolding] = useState<HoldingDetail | null>(null);
 
   // Sidebar nav: leave any nested add/edit page before switching the view.
-  const navTo = (v: "home" | "annual" | "tax_base" | "learn" | "qa" | "settings") => {
+  const navTo = (v: "home" | "annual" | "tax_base" | "learn" | "support" | "settings") => {
     setAddBondOpen(false);
     setEditHolding(null);
     setView(v);
   };
+
+  const unread = useUnreadReplies(view === "support");
 
   // Replay the home intro cinematic — clear the "already skipped" flag and reload
   // so the dashboard mounts fresh and plays the full goal→income→slip sequence.
@@ -620,26 +623,36 @@ export default function HomeDashboard({ profile, onLogout }: { profile: AuthProf
             <IconBook size={20} stroke={1.75} />
             {t("nav_learn")}
           </button>
-          {/* Q&A threads, written by an admin at /admin/qa. */}
+          {/* Contact support — a chat answered by an admin at /admin/support. */}
           <button
-            onClick={() => navTo("qa")}
-            aria-current={view === "qa" && !addBondOpen && !editHolding ? "page" : undefined}
+            onClick={() => navTo("support")}
+            aria-current={view === "support" && !addBondOpen && !editHolding ? "page" : undefined}
             className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition ${
-              view === "qa" ? "bg-[#43507F]/10 text-[#43507F]" : "text-ink/60 hover:bg-black/5 hover:text-ink"
+              view === "support" ? "bg-[#43507F]/10 text-[#43507F]" : "text-ink/60 hover:bg-black/5 hover:text-ink"
             }`}
           >
-            <IconMessageQuestion size={20} stroke={1.75} />
-            {t("nav_qa")}
+            <IconLifebuoy size={20} stroke={1.75} />
+            {t("nav_support")}
+            {unread > 0 && (
+              <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 font-nunito text-xs text-white">
+                {unread}
+              </span>
+            )}
           </button>
           {/* Admin — only shown to allow-listed admins; the /admin page + its
               endpoints re-check server-side. */}
           {isAdmin && (
             <a
-              href="/admin"
+              href={waiting > 0 ? "/admin/support" : "/admin"}
               className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium text-ink/60 transition hover:bg-black/5 hover:text-ink"
             >
               <IconShieldLock size={20} stroke={1.75} />
               Admin
+              {waiting > 0 && (
+                <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 font-nunito text-xs text-white">
+                  {waiting}
+                </span>
+              )}
             </a>
           )}
         </nav>
@@ -772,13 +785,13 @@ export default function HomeDashboard({ profile, onLogout }: { profile: AuthProf
         <main className="flex min-h-0 w-full flex-1 overflow-hidden p-3 pb-20 lg:p-6 lg:pb-6">
           <LearnView />
         </main>
-      ) : view === "qa" ? (
+      ) : view === "support" ? (
         <main className="flex min-h-0 w-full flex-1 overflow-hidden p-3 pb-20 lg:p-6 lg:pb-6">
-          <QaView isAdmin={isAdmin} />
+          <SupportView />
         </main>
       ) : view === "settings" ? (
         <main className="min-h-0 w-full flex-1 overflow-hidden p-3 pb-20 lg:p-6 lg:pb-6">
-          <SettingsView profile={profile} onLogout={onLogout} onReplayIntro={replayIntro} onOpen={navTo} isAdmin={isAdmin} />
+          <SettingsView profile={profile} onLogout={onLogout} onReplayIntro={replayIntro} onOpen={navTo} isAdmin={isAdmin} waiting={waiting} unread={unread} />
         </main>
       ) : showOnboarding ? (
         // The dashboard itself, and only it, waits behind setup: the other pages
@@ -1259,7 +1272,12 @@ export default function HomeDashboard({ profile, onLogout }: { profile: AuthProf
               aria-current={active ? "page" : undefined}
               className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-3 py-2 text-xs font-semibold transition ${active ? "text-[#43507F]" : "text-[#4d4d4d]"}`}
             >
-              <Icon size={24} stroke={1.75} />
+              <span className="relative">
+                <Icon size={24} stroke={1.75} />
+                {v === "settings" && unread > 0 && (
+                  <span className="absolute -right-1 -top-0.5 size-2.5 rounded-full bg-warning" aria-label={t("support_unread")} />
+                )}
+              </span>
               <span className="max-w-full truncate">{label}</span>
             </button>
           );

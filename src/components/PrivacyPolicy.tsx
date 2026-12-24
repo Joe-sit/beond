@@ -16,7 +16,7 @@ import wordmark from "../assets/landing-logo.svg?raw";
 const SUPPORT_EMAIL = "beond.support@gmail.com";
 const LINE_OA = "@beond";
 /** Last substantive change. Shown to the reader and used for consent records. */
-const EFFECTIVE = { th: "28 สิงหาคม 2569", en: "28 August 2026" };
+const EFFECTIVE = { th: "24 ธันวาคม 2569", en: "24 December 2026" };
 const VERSION = "1.0";
 
 type Lang = "th" | "en";
@@ -97,10 +97,12 @@ const COLLECTED: { title: Record<Lang, string>; items: Record<Lang, string[]> }[
       th: [
         "LINE user ID, ชื่อที่แสดง และรูปโปรไฟล์ ที่ได้จากการเข้าสู่ระบบด้วย LINE",
         "ภาษาที่เลือก และการตั้งค่าในแอป",
+        "ข้อความที่คุณส่งหาทีมงานในหน้าติดต่อ support และคำตอบจากทีมงาน",
       ],
       en: [
         "LINE user ID, display name and profile picture from LINE Login",
         "Language choice and in-app settings",
+        "Messages you send our team on the Contact support page, and our replies",
       ],
     },
   },

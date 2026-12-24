@@ -1,11 +1,11 @@
 const TABS = [
   { href: "/admin", label: "ระบบ" },
-  { href: "/admin/qa", label: "กระทู้ถามตอบ" },
+  { href: "/admin/support", label: "ข้อความ support" },
 ];
 
 export default function AdminTabs({ active }: { active: string }) {
   return (
-    <nav className="mb-5 flex items-center gap-2" aria-label="หลังบ้าน">
+    <nav className="mb-5 flex shrink-0 items-center gap-2" aria-label="หลังบ้าน">
       {TABS.map((t) => (
         <a
           key={t.href}
