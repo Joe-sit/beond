@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconChevronLeft } from "@tabler/icons-react";
 import AdminTabs from "./AdminTabs";
 import ChatThread from "./ChatThread";
-import { supportAdmin, usePolling, type Conversation, type SupportMessage } from "../lib/support";
+import { supportAdmin, useLiveSupport, usePolling, type Conversation, type SupportMessage } from "../lib/support";
 
 const when = (iso: string) => new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "short" });
 
@@ -21,6 +21,12 @@ export default function AdminSupport() {
     }
   };
   usePolling(() => void load());
+  // One subscription for the page; the open chat reloads when `pings` moves.
+  const [pings, setPings] = useState(0);
+  useLiveSupport("inbox", () => {
+    void load();
+    setPings((n) => n + 1);
+  });
 
   return (
     <div className="flex h-dvh flex-col bg-surface px-4 py-5 font-kanit lg:px-6">
@@ -62,7 +68,7 @@ export default function AdminSupport() {
 
           <section className={`min-h-0 flex-col rounded-3xl bg-white p-5 ${open ? "flex" : "hidden lg:flex"}`}>
             {open ? (
-              <Thread key={open.userId} conversation={open} onBack={() => setOpen(null)} onReplied={load} />
+              <Thread key={open.userId} conversation={open} pings={pings} onBack={() => setOpen(null)} onReplied={load} />
             ) : (
               <p className="m-auto text-sm text-ink/60">เลือกข้อความเพื่อตอบ</p>
             )}
@@ -75,10 +81,12 @@ export default function AdminSupport() {
 
 function Thread({
   conversation,
+  pings,
   onBack,
   onReplied,
 }: {
   conversation: Conversation;
+  pings: number;
   onBack: () => void;
   onReplied: () => Promise<void>;
 }) {
@@ -95,6 +103,13 @@ function Thread({
     }
   };
   usePolling(() => void load());
+  const latestLoad = useRef(load);
+  useEffect(() => {
+    latestLoad.current = load;
+  });
+  useEffect(() => {
+    if (pings > 0) void latestLoad.current();
+  }, [pings]);
 
   const send = async (body: string) => {
     try {

@@ -37,6 +37,8 @@ are public/client-safe (RLS protects the DB):
   names here, so it may try to re-run old migrations. Use the SQL editor.
 - Support chat (`/admin/support`): migration `0039_support_messages.sql` plus edge
   function `support-admin`, which uses the `ADMIN_LINE_IDS` secret.
+- Live updates: migration `0041_support_realtime.sql`. Needs public channels allowed in
+  Realtime settings (the Supabase default); without it the chat falls back to polling.
 - New support messages push to the admins' LINE through `support-notify` (migration
   `0040_support_notified_at.sql`). One push per message. Counts towards the LINE official account's monthly quota.
 - `qa_threads` (0038) and the `qa-admin` function on prod are leftovers from a
