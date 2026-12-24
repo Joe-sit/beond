@@ -7,7 +7,7 @@ import {
   IconBrandLine,
   IconChevronRight,
   IconLogout,
-  IconMessageQuestion,
+  IconLifebuoy,
   IconPlayerPlay,
   IconShieldLock,
   IconTrash,
@@ -26,12 +26,18 @@ export default function SettingsView({
   onReplayIntro,
   onOpen,
   isAdmin,
+  waiting = 0,
+  unread = 0,
 }: {
   profile: AuthProfile;
   onLogout?: () => void;
   onReplayIntro?: () => void;
-  onOpen?: (view: "learn" | "qa") => void;
+  onOpen?: (view: "learn" | "support") => void;
   isAdmin?: boolean;
+  /** Unanswered support conversations (admins). */
+  waiting?: number;
+  /** Support replies this user has not read. */
+  unread?: number;
 }) {
   const t = useT();
   const lang = useLang();
@@ -143,7 +149,7 @@ export default function SettingsView({
           <div className="flex flex-col divide-y divide-black/6 rounded-2xl border border-black/6 lg:hidden">
             {([
               { v: "learn", icon: IconBook, label: t("nav_learn") },
-              { v: "qa", icon: IconMessageQuestion, label: t("nav_qa") },
+              { v: "support", icon: IconLifebuoy, label: t("nav_support") },
             ] as const).map(({ v, icon: Icon, label }) => (
               <button
                 key={v}
@@ -153,18 +159,28 @@ export default function SettingsView({
                 <span className="flex items-center gap-3 text-sm font-medium text-ink">
                   <Icon size={20} className="text-ink/50" />
                   {label}
+                  {v === "support" && unread > 0 && (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 font-nunito text-xs text-white">
+                      {unread}
+                    </span>
+                  )}
                 </span>
                 <IconChevronRight size={18} className="text-ink/30" />
               </button>
             ))}
             {isAdmin && (
               <a
-                href="/admin"
+                href={waiting > 0 ? "/admin/support" : "/admin"}
                 className="flex items-center justify-between gap-4 p-4 transition hover:bg-black/5"
               >
                 <span className="flex items-center gap-3 text-sm font-medium text-ink">
                   <IconShieldLock size={20} className="text-ink/50" />
                   Admin
+                  {waiting > 0 && (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 font-nunito text-xs text-white">
+                      {waiting}
+                    </span>
+                  )}
                 </span>
                 <IconChevronRight size={18} className="text-ink/30" />
               </a>

@@ -15,9 +15,8 @@
  * worked examples together — they are checked against each other by eye, not
  * by code.
  */
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import wordmark from "../assets/landing-logo.svg?raw";
-import { excerpt, parseAnswer, thaiDate, useQaThreads, type QaThread } from "../lib/qa";
 
 const SITE = "https://beond-dashboard.vercel.app";
 export const UPDATED = "1 กันยายน 2569";
@@ -203,7 +202,7 @@ export const ARTICLES: Article[] = [
 ];
 
 /** Title, description, canonical and structured data for the page being read. */
-function useDocumentHead(title: string, description: string, path: string, article?: Pick<Article, "title" | "description">) {
+function useDocumentHead(title: string, description: string, path: string, article?: Article) {
   useEffect(() => {
     const previous = document.title;
     document.title = title;
@@ -393,8 +392,6 @@ function Index() {
           ))}
         </ul>
 
-        <QaTeaser />
-
         <p className="mt-8 text-center text-sm text-ink/45">
           อัปเดตล่าสุด {UPDATED} ·{" "}
           <a href="/privacy" className="text-[#2968A5] hover:underline">
@@ -403,23 +400,6 @@ function Index() {
         </p>
       </div>
     </main>
-  );
-}
-
-function AppCard() {
-  return (
-    <section className="rounded-3xl bg-gradient-to-b from-[#779BC6] to-white p-6">
-      <h2 className="text-base text-ink">ขอคืนภาษีของคุณเอง</h2>
-      <p className="mt-2 text-sm leading-7 text-ink/70">
-        beond รวมใบ 50 ทวิ ของคุณทั้งปี คำนวณว่าขอคืนได้เท่าไร แล้วกรอกลง e-Filing ให้ในคลิกเดียว
-      </p>
-      <a
-        href="/"
-        className="mt-4 flex h-11 items-center justify-center rounded-full bg-brand px-4 text-sm font-medium text-white transition hover:bg-[#525F92]"
-      >
-        รู้จัก beond
-      </a>
-    </section>
   );
 }
 
@@ -462,7 +442,18 @@ function ArticlePage({ article }: { article: Article }) {
               </ul>
             </section>
 
-            <AppCard />
+            <section className="rounded-3xl bg-gradient-to-b from-[#779BC6] to-white p-6">
+              <h2 className="text-base text-ink">ขอคืนภาษีของคุณเอง</h2>
+              <p className="mt-2 text-sm leading-7 text-ink/70">
+                beond รวมใบ 50 ทวิ ของคุณทั้งปี คำนวณว่าขอคืนได้เท่าไร แล้วกรอกลง e-Filing ให้ในคลิกเดียว
+              </p>
+              <a
+                href="/"
+                className="mt-4 flex h-11 items-center justify-center rounded-full bg-brand px-4 text-sm font-medium text-white transition hover:bg-[#525F92]"
+              >
+                รู้จัก beond
+              </a>
+            </section>
           </aside>
         </div>
 
@@ -476,127 +467,8 @@ function ArticlePage({ article }: { article: Article }) {
   );
 }
 
-function QaLinks({ threads }: { threads: QaThread[] }) {
-  return (
-    <ul className="divide-y divide-line-soft overflow-hidden rounded-3xl bg-white">
-      {threads.map((t) => (
-        <li key={t.id}>
-          <a href={`/learn/qa/${t.slug}`} className="block px-6 py-5 transition hover:bg-black/[0.02]">
-            <h3 className="text-base leading-snug text-ink">{t.question}</h3>
-            <p className="mt-1.5 text-sm leading-7 text-ink/60">{excerpt(t.answer)}</p>
-          </a>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Newest threads under the guides. Absent until the first one is published. */
-function QaTeaser() {
-  const { threads } = useQaThreads();
-  if (!threads?.length) return null;
-  return (
-    <section className="mt-10">
-      <div className="mb-4 flex items-baseline justify-between gap-4">
-        <h2 className="text-xl text-ink">ถามตอบ</h2>
-        <a href="/learn/qa" className="text-sm text-brand-blue hover:underline">
-          ดูทั้งหมด
-        </a>
-      </div>
-      <QaLinks threads={threads.slice(0, 5)} />
-    </section>
-  );
-}
-
-function QaIndex() {
-  useDocumentHead(
-    "ถามตอบภาษีหุ้นกู้ | beond",
-    "รวมคำถามและคำตอบเรื่องภาษีดอกเบี้ยหุ้นกู้ ใบ 50 ทวิ การยื่น ภ.ง.ด.90 และการใช้งาน beond",
-    "/learn/qa",
-  );
-  const { threads, failed } = useQaThreads();
-  return (
-    <main className="min-h-svh bg-[#EEF1F5] px-3 py-6 font-kanit lg:px-6 lg:py-8">
-      <div className="mx-auto w-full max-w-[72rem]">
-        <Header />
-        <h1 className="mt-8 mb-6 text-3xl leading-snug text-ink">ถามตอบ</h1>
-        {!threads && <div className="h-40 animate-pulse rounded-3xl bg-white/60" />}
-        {threads && threads.length > 0 && <QaLinks threads={threads} />}
-        {threads?.length === 0 && (
-          <p className="rounded-3xl bg-white p-8 text-center text-sm text-ink/60">
-            {failed ? "โหลดกระทู้ไม่ได้ ลองรีเฟรชอีกครั้ง" : "ยังไม่มีกระทู้"}
-          </p>
-        )}
-      </div>
-    </main>
-  );
-}
-
-function QaPage({ slug }: { slug: string }) {
-  const { threads, failed } = useQaThreads();
-  const thread = threads?.find((t) => t.slug === slug);
-  const head = useMemo(
-    () => thread && { title: thread.question, description: excerpt(thread.answer) },
-    [thread],
-  );
-  useDocumentHead(
-    `${head?.title ?? "ถามตอบ"} | beond`,
-    head?.description ?? "ถามตอบเรื่องภาษีดอกเบี้ยหุ้นกู้",
-    `/learn/qa/${slug}`,
-    head,
-  );
-  const others = threads?.filter((t) => t.slug !== slug).slice(0, 5) ?? [];
-
-  return (
-    <main className="min-h-svh bg-[#EEF1F5] px-3 py-6 font-kanit lg:px-6 lg:py-8">
-      <div className="mx-auto w-full max-w-[72rem]">
-        <Header />
-        <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-6">
-          <article className="rounded-3xl bg-white p-6 lg:p-10">
-            <a href="/learn/qa" className="text-sm text-brand-blue hover:underline">
-              ← ถามตอบทั้งหมด
-            </a>
-            {!threads && <div className="mt-6 h-40 animate-pulse rounded-2xl bg-black/5" />}
-            {threads && !thread && (
-              <p className="mt-6 text-[15px] leading-8 text-ink/70">
-                {failed ? "โหลดกระทู้ไม่ได้ ลองรีเฟรชอีกครั้ง" : "ไม่พบกระทู้นี้ อาจถูกลบหรือเปลี่ยนลิงก์แล้ว"}
-              </p>
-            )}
-            {thread && (
-              <>
-                <h1 className="mt-4 text-3xl leading-snug text-ink">{thread.question}</h1>
-                <p className="mt-2 text-sm text-ink/60">อัปเดต {thaiDate(thread.updated_at)}</p>
-                <Blocks blocks={parseAnswer(thread.answer)} />
-              </>
-            )}
-          </article>
-          <aside className="flex flex-col gap-4 lg:sticky lg:top-8">
-            {others.length > 0 && (
-              <section className="rounded-3xl bg-white p-6">
-                <h2 className="text-base text-ink">คำถามอื่น</h2>
-                <ul className="mt-3 space-y-3">
-                  {others.map((t) => (
-                    <li key={t.id}>
-                      <a href={`/learn/qa/${t.slug}`} className="text-sm leading-7 text-brand-blue hover:underline">
-                        {t.question}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            <AppCard />
-          </aside>
-        </div>
-      </div>
-    </main>
-  );
-}
-
 export default function Learn() {
   const slug = window.location.pathname.replace(/^\/learn\/?/, "").replace(/\/$/, "");
-  if (slug === "qa") return <QaIndex />;
-  if (slug.startsWith("qa/")) return <QaPage slug={slug.slice(3)} />;
   const article = ARTICLES.find((a) => a.slug === slug);
   return article ? <ArticlePage article={article} /> : <Index />;
 }
