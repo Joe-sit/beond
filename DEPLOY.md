@@ -33,7 +33,9 @@ are public/client-safe (RLS protects the DB):
 - Add the Vercel prod domain to the extension `manifest.json` host/match list.
 
 ## 5. Q&A threads (`/admin/qa` → `/learn/qa`)
-- `supabase db push` (migration `0038_qa_threads.sql`), or paste it in the SQL editor.
+- Migration `0038_qa_threads.sql` is already applied to prod (2026-12-24).
+- Do not run `supabase db push`: prod's migration history does not match the file
+  names here, so it may try to re-run old migrations. Use the SQL editor.
 - `supabase functions deploy qa-admin` — uses the existing `ADMIN_LINE_IDS` secret.
 
 ## Already done / no action
