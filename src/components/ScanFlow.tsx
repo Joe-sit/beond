@@ -22,11 +22,12 @@ import { EMPTY_SLIP, type SlipFields } from "../lib/scanTypes";
 import { ensureCatalog, searchBonds, fetchBondDetail, fetchThaibmaFeature, type BondCandidate } from "../lib/secApi";
 import { useBondFrequency } from "../hooks/useBondFrequency";
 import FrequencyPicker from "./FrequencyPicker";
-import { createBondHolding } from "../lib/holdings";
+import { createBondHolding, correctBondFrequency } from "../lib/holdings";
 import { supabase } from "../lib/supabase";
 import { extractSlip, saveTaxDocument, getReviewSlip, confirmReviewedSlip, type SlipIssue } from "../lib/taxDocuments";
 import { lookupTaxIdName, companyNamesMatch, verifyTaxId } from "../lib/verifyTaxId";
-import { useHoldings, notifyPortfolioChanged } from "../hooks/usePortfolio";
+import { useHoldings, notifyPortfolioChanged, type HoldingDetail } from "../hooks/usePortfolio";
+import { frequencyFromSlip } from "../lib/slipFrequency";
 import { useScanQuota } from "../lib/scanQuota";
 import { issuerName, issuerTickerFromTaxId } from "../lib/issuerLogo";
 import AddBondModal from "./AddBondModal";
@@ -296,6 +297,7 @@ export default function ScanFlow({ open, onClose, onSubmit, reviewDocId }: ScanF
             loadError={reviewDocId ? camError : null}
             issues={issues}
             bondOptions={bondOptions}
+            holdings={holdings}
             onChange={setFields}
             onRetake={retake}
             onSubmit={submit}
@@ -570,6 +572,8 @@ function BlockedStep({ onClose }: { onClose: () => void }) {
 }
 
 // ── Step: transcript + edit ─────────────────────────────────────────────────
+const FREQ_TH: Record<number, string> = { 1: "ปีละครั้ง", 2: "ทุก 6 เดือน", 4: "ทุก 3 เดือน", 12: "ทุกเดือน" };
+
 function ReviewStep({
   fields,
   saving,
@@ -577,6 +581,7 @@ function ReviewStep({
   loadError,
   issues,
   bondOptions,
+  holdings,
   onChange,
   onRetake,
   onSubmit,
@@ -587,6 +592,7 @@ function ReviewStep({
   loadError: string | null;
   issues: SlipIssue[];
   bondOptions: BondOption[];
+  holdings: HoldingDetail[];
   onChange: (f: SlipFields) => void;
   onRetake: () => void;
   onSubmit: () => void;
@@ -664,6 +670,26 @@ function ReviewStep({
   };
 
   const bondUnheld = !!fields.bond_symbol && !bondOptions.some((b) => b.symbol === fields.bond_symbol);
+  // The slip's own amount says how long its coupon period was. When that
+  // contradicts the frequency on file, offer to fix it (lib/slipFrequency).
+  const held = holdings.find((h) => h.symbol === fields.bond_symbol);
+  const slipFreq = held ? frequencyFromSlip(held, fields.gross_amount, fields.pay_date) : null;
+  const [fixingFreq, setFixingFreq] = useState(false);
+  const [fixFreqError, setFixFreqError] = useState(false);
+  const fixFrequency = async () => {
+    if (!held || !slipFreq || fixingFreq) return;
+    setFixingFreq(true);
+    setFixFreqError(false);
+    try {
+      await correctBondFrequency(held, slipFreq);
+      notifyPortfolioChanged();
+    } catch (e) {
+      console.error("fix coupon frequency failed:", e);
+      setFixFreqError(true);
+    } finally {
+      setFixingFreq(false);
+    }
+  };
   const [addOpen, setAddOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -818,6 +844,28 @@ function ReviewStep({
               <span>{it.message}</span>
             </div>
           ))}
+        {held && slipFreq && (
+          <div
+            role="alert"
+            className="relative mt-3 flex items-start gap-1.5 rounded-xl bg-amber-500/25 px-3 py-2 text-xs leading-relaxed font-medium text-white"
+          >
+            <IconAlertTriangle size={14} className="mt-0.5 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p>
+                ยอดในสลิปตรงกับการจ่าย{FREQ_TH[slipFreq]} แต่ {held.symbol} ในพอร์ตตั้งไว้{FREQ_TH[held.couponFreq!] ?? "ไม่ตรงกัน"}
+              </p>
+              <button
+                type="button"
+                onClick={fixFrequency}
+                disabled={fixingFreq}
+                className="mt-2 rounded-full bg-white px-3 py-1.5 text-xs font-medium text-[#1B1C1D] transition hover:bg-white/90 disabled:opacity-60"
+              >
+                {fixingFreq ? "กำลังแก้…" : `แก้เป็น${FREQ_TH[slipFreq]}`}
+              </button>
+              {fixFreqError && <p className="mt-1.5">แก้ไม่สำเร็จ ลองใหม่อีกครั้ง</p>}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Only this fields region scrolls; rounded top clips the content */}

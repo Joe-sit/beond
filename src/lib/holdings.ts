@@ -136,3 +136,24 @@ export async function healStalePayouts(): Promise<boolean> {
   }
   return healed;
 }
+
+// Correct a bond's coupon frequency once a real slip has contradicted it, then
+// rebuild this user's payouts. Other holders are healed on their next load.
+export async function correctBondFrequency(
+  h: { bondId: string; faceValue: number; couponRate: number; issueDate: string | null; maturityDate: string | null },
+  frequency: number,
+): Promise<void> {
+  if (!supabase) return;
+  const { length } = deriveCouponSchedule({
+    issueDate: h.issueDate,
+    maturityDate: h.maturityDate,
+    termYears: null,
+    frequency,
+    couponRate: h.couponRate,
+    faceValue: h.faceValue,
+  });
+  const { error } = await supabase
+    .from("bonds").update({ coupon_freq: frequency, total_installments: length }).eq("id", h.bondId);
+  if (error) throw error;
+  await healStalePayouts();
+}
