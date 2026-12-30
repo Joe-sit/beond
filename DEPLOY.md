@@ -35,6 +35,8 @@ are public/client-safe (RLS protects the DB):
 ## 5. Database and admin check
 - Do not run `supabase db push`: prod's migration history does not match the file
   names here, so it may try to re-run old migrations. Use the SQL editor.
+- `bonds` is read-only for browsers (0043 + 0044). New symbols go through the
+  `create_bond` function; 0044 must run only after the web app that calls it is live.
 - Support chat (`/admin/support`): migration `0039_support_messages.sql` plus edge
   function `support-admin`, which uses the `ADMIN_LINE_IDS` secret.
 - Live updates: migration `0041_support_realtime.sql`. Needs public channels allowed in

@@ -1,9 +1,7 @@
 import { supabase } from "./supabase";
 import { deriveCouponSchedule } from "./couponSchedule";
 import type { BondCandidate } from "./secApi";
-
-// SEC doesn't classify bonds by industry — new bonds land in "unclassified".
-const FALLBACK_SECTOR_ID = "other";
+import type { HoldingDetail } from "../hooks/usePortfolio";
 
 // Insert one bond holding (+ its payout schedule) for a user, creating the shared
 // bonds catalog row on demand. Throws on any failure (incl. a duplicate holding).
@@ -14,7 +12,6 @@ export async function createBondHolding(
   faceValue: number,
   freqV: number,
   ratingV: string,
-  payerTaxId: string | null,
   publicUserId: string,
 ): Promise<void> {
   if (!supabase) return;
@@ -33,27 +30,25 @@ export async function createBondHolding(
     .eq("symbol", cand.symbol)
     .maybeSingle();
 
+  // The catalog is read-only for browsers: a missing bond is created by the
+  // database (create_bond, migration 0043), which never alters an existing row.
   if (!bond) {
-    const { data: inserted, error: bondErr } = await supabase
-      .from("bonds")
-      .insert({
-        symbol: cand.symbol,
-        issuer: cand.issuer,
-        sector_id: FALLBACK_SECTOR_ID,
-        coupon_rate: cand.couponRate ?? 0,
-        total_installments:
+    const { data: created, error: bondErr } = await supabase
+      .rpc("create_bond", {
+        p_symbol: cand.symbol,
+        p_issuer: cand.issuer,
+        p_coupon_rate: cand.couponRate ?? 0,
+        p_total_installments:
           schedule.length ||
           (cand.termYears ? Math.max(1, Math.round(cand.termYears * 2)) : 4),
-        maturity_date: cand.maturityDate,
-        issue_date: cand.issueDate,
-        coupon_freq: freqV,
-        rating: ratingV || null,
-        payer_tax_id: payerTaxId,
+        p_maturity_date: cand.maturityDate,
+        p_issue_date: cand.issueDate,
+        p_coupon_freq: freqV,
+        p_rating: ratingV || null,
       })
-      .select("id, coupon_freq")
-      .single();
+      .single<{ id: string; coupon_freq: number | null }>();
     if (bondErr) throw bondErr;
-    bond = inserted;
+    bond = created;
   }
 
   // Block adding a bond already in this user's portfolio (same symbol → same
@@ -84,6 +79,36 @@ export async function createBondHolding(
     const { error: payErr } = await supabase.from("payouts").insert(
       schedule.map((p) => ({
         holding_id: holding.id,
+        installment: p.installment,
+        amount: p.amount,
+        payout_date: p.date,
+      })),
+    );
+    if (payErr) throw payErr;
+  }
+}
+
+// Change how much the user holds and rebuild that holding's payouts to match.
+// The dates and rate come from the catalog row, which this never writes to.
+export async function setHoldingFaceValue(h: HoldingDetail, faceValue: number): Promise<void> {
+  if (!supabase) return;
+  const schedule = deriveCouponSchedule({
+    issueDate: h.issueDate,
+    maturityDate: h.maturityDate,
+    termYears: null,
+    frequency: h.couponFreq ?? 2,
+    couponRate: h.couponRate,
+    faceValue,
+  });
+  const { error: upErr } = await supabase
+    .from("holdings").update({ face_value: faceValue }).eq("id", h.id);
+  if (upErr) throw upErr;
+  const { error: delErr } = await supabase.from("payouts").delete().eq("holding_id", h.id);
+  if (delErr) throw delErr;
+  if (schedule.length) {
+    const { error: payErr } = await supabase.from("payouts").insert(
+      schedule.map((p) => ({
+        holding_id: h.id,
         installment: p.installment,
         amount: p.amount,
         payout_date: p.date,

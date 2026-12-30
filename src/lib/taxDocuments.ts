@@ -101,25 +101,19 @@ async function resolveBondId(symbol: string | null): Promise<string | null> {
   return data?.id ?? null;
 }
 
-// Bind the payer's (issuer's) 13-digit tax id to the bond series on the catalog,
-// so future scans/lookups resolve the issuer from the tax id. No-op unless both
-// the bond code and a tax id are present.
+// Teach the catalog this bond's payer (issuer) tax id, so future scans resolve
+// the issuer from it. The raw number stays on the user's own slip; the shared
+// row only ever takes one that DBD confirms, and verify-tax-id writes that
+// server-side (issuer-wide). No-op when the bond already has a verified id.
 async function bindBondPayerTaxId(symbol: string | null, taxId: string | null): Promise<void> {
   if (!supabase || !symbol || !taxId) return;
   const sym = symbol.toUpperCase();
-  // Store the raw OCR value on this bond as UNVERIFIED — it's what the slip said,
-  // but not yet trusted. Only overwrite if the bond has no verified id (a verified
-  // id outranks a fresh scan). Then try a DBD verification, which — on a match —
-  // upgrades it to verified and propagates issuer-wide. A wrong number never
-  // spreads, because only DBD-verified ids propagate.
   const { data: bond } = await supabase
     .from("bonds")
-    .update({ payer_tax_id: taxId, payer_tax_id_verified: false })
+    .select("issuer, payer_tax_id_verified")
     .eq("symbol", sym)
-    .eq("payer_tax_id_verified", false)
-    .select("issuer")
     .maybeSingle();
-  if (bond?.issuer) await verifyTaxId(taxId, bond.issuer as string, sym);
+  if (bond?.issuer && !bond.payer_tax_id_verified) await verifyTaxId(taxId, bond.issuer as string, sym);
 }
 
 // The editable columns of a tax document. `bond_symbol` is resolved to a

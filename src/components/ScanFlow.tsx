@@ -736,7 +736,7 @@ function ReviewStep({
         source: "manual",
       };
       const taxId = taxDigits.length === 13 ? taxDigits : null;
-      await createBondHolding(cand, faceInput, freq, "", taxId, userId);
+      await createBondHolding(cand, faceInput, freq, "", userId);
       if (taxId) void verifyTaxId(taxId, cand.issuer, sym);
       notifyPortfolioChanged();
       setAskFace(false);

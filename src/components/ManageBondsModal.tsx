@@ -5,7 +5,7 @@ import {
 } from "@heroui/react";
 import { IconPencil, IconTrash, IconCheck, IconAlertTriangle } from "@tabler/icons-react";
 import { useT } from "../lib/i18n";
-import { deriveCouponSchedule } from "../lib/couponSchedule";
+import { setHoldingFaceValue } from "../lib/holdings";
 import { useHoldings, notifyPortfolioChanged, type HoldingDetail } from "../hooks/usePortfolio";
 import { supabase } from "../lib/supabase";
 import IssuerLogo from "./IssuerLogo";
@@ -27,35 +27,6 @@ const FREQ_LABEL: Record<number, string> = {
   4: "ทุกไตรมาส",
   12: "ทุกเดือน",
 };
-
-// Rebuild a holding's payout schedule from the new face value (amounts scale
-// with the principal). Same derivation the add-bond flow uses.
-async function regeneratePayouts(h: HoldingDetail, faceValue: number): Promise<void> {
-  if (!supabase) return;
-  const schedule = deriveCouponSchedule({
-    issueDate: h.issueDate,
-    maturityDate: h.maturityDate,
-    termYears: null,
-    frequency: h.couponFreq ?? 2,
-    couponRate: h.couponRate,
-    faceValue,
-  });
-  const { error: upErr } = await supabase
-    .from("holdings").update({ face_value: faceValue }).eq("id", h.id);
-  if (upErr) throw upErr;
-  await supabase.from("payouts").delete().eq("holding_id", h.id);
-  if (schedule.length) {
-    const { error: payErr } = await supabase.from("payouts").insert(
-      schedule.map((p) => ({
-        holding_id: h.id,
-        installment: p.installment,
-        amount: p.amount,
-        payout_date: p.date,
-      })),
-    );
-    if (payErr) throw payErr;
-  }
-}
 
 export default function ManageBondsModal({ open, onClose, onChanged }: ManageBondsModalProps) {
   const t = useT();
@@ -82,7 +53,7 @@ export default function ManageBondsModal({ open, onClose, onChanged }: ManageBon
     setBusyId(h.id);
     setError(null);
     try {
-      await regeneratePayouts(h, faceValue);
+      await setHoldingFaceValue(h, faceValue);
       notifyPortfolioChanged();
       toast.success(t("toast_updated_amount", { symbol: h.symbol, amount: formatTHB(faceValue) }));
       setEditingId(null);

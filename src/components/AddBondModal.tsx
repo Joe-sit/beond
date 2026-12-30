@@ -5,8 +5,7 @@ import {
   Button, SearchField, NumberField, Input, toast,
 } from "@heroui/react";
 import { ensureCatalog, searchLocal, issuerForSymbol, symbolForIssuer, catalogUpdatedAt, fetchThaibmaFeature, type BondCandidate } from "../lib/secApi";
-import { deriveCouponSchedule } from "../lib/couponSchedule";
-import { createBondHolding } from "../lib/holdings";
+import { createBondHolding, setHoldingFaceValue } from "../lib/holdings";
 import { verifyTaxId, lookupTaxIdName, companyNamesMatch } from "../lib/verifyTaxId";
 import { overrideFor } from "../data/couponOverrides";
 import { resolveFrequency } from "../lib/bondFrequency";
@@ -649,14 +648,16 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
     if (c) handleSave(c);
   };
 
-  // Verify a saved payer tax id against DBD and surface the result. Only a
-  // 13-digit id is checked; a match upgrades the shared catalog to verified.
+  // Check a payer tax id against DBD and surface the result. Only a 13-digit id
+  // is checked, and only a match is stored (by the verify-tax-id function): the
+  // catalog is shared, so an unconfirmed number never goes into it.
   const verifyAndToast = async (taxId: string | null, issuer: string, symbol: string) => {
     if (!taxId || taxId.length !== 13) return;
     const res = await verifyTaxId(taxId, issuer, symbol);
     if (res.verified) toast.success(`ยืนยันเลขผู้จ่าย: ${res.officialName ?? ""}`);
-    else if (res.officialName) toast.danger(`เลขนี้เป็นของ "${res.officialName}" ไม่ตรงกับผู้ออก — โปรดตรวจสอบ`);
-    else toast.danger("ยืนยันกับ DBD ไม่ได้ — บันทึกแบบยังไม่ยืนยัน");
+    else if (res.officialName) toast.danger(`เลขนี้เป็นของ "${res.officialName}" ไม่ตรงกับผู้ออก — ยังไม่ได้บันทึกเลขนี้`);
+    else if (res.reason === "not_found") toast.danger("ไม่พบเลขนี้ในทะเบียน DBD — ยังไม่ได้บันทึกเลขนี้");
+    else toast.danger("ตรวจสอบกับ DBD ไม่ได้ตอนนี้ — ยังไม่ได้บันทึกเลขนี้ ลองใหม่ภายหลัง");
   };
 
   // Insert one bond holding for the given user (shared DB helper), then verify
@@ -669,7 +670,7 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
     payerTaxId: string | null,
     publicUserId: string,
   ) => {
-    await createBondHolding(cand, faceValue, freqV, ratingV, payerTaxId, publicUserId);
+    await createBondHolding(cand, faceValue, freqV, ratingV, publicUserId);
     await verifyAndToast(payerTaxId, cand.issuer, cand.symbol);
   };
 
@@ -697,46 +698,11 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
       const publicUserId = authData.user?.app_metadata?.public_user_id as string | undefined;
       if (!publicUserId) throw new Error(t("err_no_user"));
 
-      // Edit mode: update the existing bond + holding, regenerate payouts.
+      // Edit mode: only the user's own holding changes. The bond's facts are
+      // shared with every other holder and are not editable here.
       if (editHolding) {
-        const schedule = deriveCouponSchedule({
-          issueDate: cand.issueDate,
-          maturityDate: cand.maturityDate,
-          termYears: cand.termYears,
-          frequency: freq,
-          couponRate: cand.couponRate,
-          faceValue,
-        });
-        const { error: bondErr } = await supabase
-          .from("bonds")
-          .update({
-            issuer: cand.issuer,
-            coupon_rate: cand.couponRate ?? 0,
-            maturity_date: cand.maturityDate,
-            issue_date: cand.issueDate,
-            rating: rating || null,
-            payer_tax_id: payerTaxId,
-            payer_tax_id_verified: false,
-            payer_verified_name: null,
-          })
-          .eq("id", editHolding.bondId);
-        if (bondErr) throw bondErr;
-        const { error: upErr } = await supabase
-          .from("holdings").update({ face_value: faceValue, coupon_freq: freq }).eq("id", editHolding.id);
-        if (upErr) throw upErr;
-        await supabase.from("payouts").delete().eq("holding_id", editHolding.id);
-        if (schedule.length) {
-          const { error: payErr } = await supabase.from("payouts").insert(
-            schedule.map((p) => ({
-              holding_id: editHolding.id,
-              installment: p.installment,
-              amount: p.amount,
-              payout_date: p.date,
-            })),
-          );
-          if (payErr) throw payErr;
-        }
-        await verifyAndToast(payerTaxId, cand.issuer, cand.symbol);
+        await setHoldingFaceValue(editHolding, faceValue);
+        if (!editHolding.payerTaxIdVerified) await verifyAndToast(payerTaxId, cand.issuer, cand.symbol);
         notifyPortfolioChanged();
         toast.success(t("toast_updated", { symbol: cand.symbol }));
         handleClose();
@@ -921,7 +887,7 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
           ) : !!liveName && !liveMatch ? (
             <p className="text-xs text-[#B7791F]">เลขนี้จดทะเบียนในชื่อ “{liveName}” ไม่ตรงกับบริษัทผู้ออก — ตรวจสอบอีกครั้ง</p>
           ) : taxLookupFailed ? (
-            <p className="text-xs text-black/40">ระบบตรวจสอบของกรมพัฒนาธุรกิจการค้าขัดข้องชั่วคราว (ไม่ใช่ปัญหาจาก beond) — บันทึกได้ตามปกติ แล้วระบบจะตรวจสอบให้ภายหลัง</p>
+            <p className="text-xs text-black/40">ระบบตรวจสอบของกรมพัฒนาธุรกิจการค้าขัดข้องชั่วคราว (ไม่ใช่ปัญหาจาก beond) — บันทึกหุ้นกู้ได้ตามปกติ แต่เลขนี้ต้องกรอกใหม่ภายหลัง</p>
           ) : liveName === null ? (
             <p className="text-xs text-[#B7791F]">ไม่พบเลขนี้ในทะเบียนกรมพัฒนาธุรกิจการค้า</p>
           ) : warn ? (

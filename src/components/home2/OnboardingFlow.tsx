@@ -172,7 +172,7 @@ export default function OnboardingFlow({ holdingCount }: Props) {
       const { data: sess } = await supabase.auth.getSession();
       const userId = sess.session?.user.app_metadata?.public_user_id as string | undefined;
       if (!userId) throw new Error("ยังไม่ได้เข้าสู่ระบบ");
-      await createBondHolding(picked, faceNum, freq, "", null, userId);
+      await createBondHolding(picked, faceNum, freq, "", userId);
       notifyPortfolioChanged();
       setAdded((a) => [...a, picked.symbol]);
       setPicked(null);
