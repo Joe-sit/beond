@@ -29,7 +29,7 @@ export async function createBondHolding(
 
   let { data: bond } = await supabase
     .from("bonds")
-    .select("id")
+    .select("id, coupon_freq")
     .eq("symbol", cand.symbol)
     .maybeSingle();
 
@@ -50,7 +50,7 @@ export async function createBondHolding(
         rating: ratingV || null,
         payer_tax_id: payerTaxId,
       })
-      .select("id")
+      .select("id, coupon_freq")
       .single();
     if (bondErr) throw bondErr;
     bond = inserted;
@@ -68,7 +68,13 @@ export async function createBondHolding(
 
   const { data: holding, error: holdErr } = await supabase
     .from("holdings")
-    .insert({ user_id: publicUserId, bond_id: bond!.id, face_value: faceValue })
+    .insert({
+      user_id: publicUserId,
+      bond_id: bond!.id,
+      face_value: faceValue,
+      // Only when it differs from the catalog; null keeps following it.
+      coupon_freq: bond!.coupon_freq === freqV ? null : freqV,
+    })
     .select("id")
     .single();
   if (holdErr) throw holdErr;
@@ -98,11 +104,12 @@ export async function healStalePayouts(): Promise<boolean> {
   if (!supabase) return false;
   const { data, error } = await supabase
     .from("holdings")
-    .select("id, face_value, bonds(issue_date, maturity_date, coupon_freq, coupon_rate), payouts(payout_date)");
+    .select("id, face_value, coupon_freq, bonds(issue_date, maturity_date, coupon_freq, coupon_rate), payouts(payout_date)");
   if (error || !data) return false;
   type Row = {
     id: string;
     face_value: number;
+    coupon_freq: number | null;
     bonds: { issue_date: string | null; maturity_date: string | null; coupon_freq: number | null; coupon_rate: number | null } | null;
     payouts: { payout_date: string }[];
   };
@@ -110,12 +117,13 @@ export async function healStalePayouts(): Promise<boolean> {
   for (const h of data as unknown as Row[]) {
     const b = h.bonds;
     // Only when the catalog is sure of the calendar.
-    if (!b?.maturity_date || !b.coupon_freq || b.coupon_rate == null) continue;
+    const frequency = h.coupon_freq ?? b?.coupon_freq;
+    if (!b?.maturity_date || !frequency || b.coupon_rate == null) continue;
     const schedule = deriveCouponSchedule({
       issueDate: b.issue_date,
       maturityDate: b.maturity_date,
       termYears: null,
-      frequency: b.coupon_freq,
+      frequency,
       couponRate: Number(b.coupon_rate),
       faceValue: Number(h.face_value),
     });
@@ -137,23 +145,12 @@ export async function healStalePayouts(): Promise<boolean> {
   return healed;
 }
 
-// Correct a bond's coupon frequency once a real slip has contradicted it, then
-// rebuild this user's payouts. Other holders are healed on their next load.
-export async function correctBondFrequency(
-  h: { bondId: string; faceValue: number; couponRate: number; issueDate: string | null; maturityDate: string | null },
-  frequency: number,
-): Promise<void> {
+// Record that this holder's bond pays at a different frequency than the shared
+// catalog says, then rebuild their payouts. Deliberately not written to `bonds`:
+// that row is everyone's, and one slip is one person's evidence.
+export async function setHoldingFrequency(holdingId: string, frequency: number): Promise<void> {
   if (!supabase) return;
-  const { length } = deriveCouponSchedule({
-    issueDate: h.issueDate,
-    maturityDate: h.maturityDate,
-    termYears: null,
-    frequency,
-    couponRate: h.couponRate,
-    faceValue: h.faceValue,
-  });
-  const { error } = await supabase
-    .from("bonds").update({ coupon_freq: frequency, total_installments: length }).eq("id", h.bondId);
+  const { error } = await supabase.from("holdings").update({ coupon_freq: frequency }).eq("id", holdingId);
   if (error) throw error;
   await healStalePayouts();
 }

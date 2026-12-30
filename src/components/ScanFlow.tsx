@@ -22,7 +22,7 @@ import { EMPTY_SLIP, type SlipFields } from "../lib/scanTypes";
 import { ensureCatalog, searchBonds, fetchBondDetail, fetchThaibmaFeature, type BondCandidate } from "../lib/secApi";
 import { useBondFrequency } from "../hooks/useBondFrequency";
 import FrequencyPicker from "./FrequencyPicker";
-import { createBondHolding, correctBondFrequency } from "../lib/holdings";
+import { createBondHolding, setHoldingFrequency } from "../lib/holdings";
 import { supabase } from "../lib/supabase";
 import { extractSlip, saveTaxDocument, getReviewSlip, confirmReviewedSlip, type SlipIssue } from "../lib/taxDocuments";
 import { lookupTaxIdName, companyNamesMatch, verifyTaxId } from "../lib/verifyTaxId";
@@ -681,7 +681,7 @@ function ReviewStep({
     setFixingFreq(true);
     setFixFreqError(false);
     try {
-      await correctBondFrequency(held, slipFreq);
+      await setHoldingFrequency(held.id, slipFreq);
       notifyPortfolioChanged();
     } catch (e) {
       console.error("fix coupon frequency failed:", e);

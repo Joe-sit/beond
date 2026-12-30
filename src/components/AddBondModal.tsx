@@ -714,7 +714,6 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
             coupon_rate: cand.couponRate ?? 0,
             maturity_date: cand.maturityDate,
             issue_date: cand.issueDate,
-            coupon_freq: freq,
             rating: rating || null,
             payer_tax_id: payerTaxId,
             payer_tax_id_verified: false,
@@ -723,7 +722,7 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
           .eq("id", editHolding.bondId);
         if (bondErr) throw bondErr;
         const { error: upErr } = await supabase
-          .from("holdings").update({ face_value: faceValue }).eq("id", editHolding.id);
+          .from("holdings").update({ face_value: faceValue, coupon_freq: freq }).eq("id", editHolding.id);
         if (upErr) throw upErr;
         await supabase.from("payouts").delete().eq("holding_id", editHolding.id);
         if (schedule.length) {

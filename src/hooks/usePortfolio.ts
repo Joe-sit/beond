@@ -106,7 +106,6 @@ interface PayoutRow {
     bonds: {
       symbol: string;
       issuer: string;
-      total_installments: number;
       sectors: { color: string } | null;
     };
   };
@@ -229,7 +228,7 @@ export interface HoldingDetail {
   sectorId: string;
   rating: string | null;
   couponRate: number;
-  couponFreq: number | null;
+  couponFreq: number | null; // the holder's own correction, else the catalog's
   issueDate: string | null;
   maturityDate: string | null;
   totalInstallments: number;
@@ -242,6 +241,7 @@ interface HoldingDetailRow {
   id: string;
   bond_id: string;
   face_value: number;
+  coupon_freq: number | null;
   bonds: {
     symbol: string;
     issuer: string;
@@ -277,7 +277,7 @@ export function useHoldings(): {
     const { data, error } = await supabase
       .from("holdings")
       .select(
-        "id, bond_id, face_value, bonds(symbol, issuer, sector_id, rating, coupon_rate, coupon_freq, issue_date, maturity_date, total_installments, payer_tax_id, payer_tax_id_verified, payer_verified_name)",
+        "id, bond_id, face_value, coupon_freq, bonds(symbol, issuer, sector_id, rating, coupon_rate, coupon_freq, issue_date, maturity_date, total_installments, payer_tax_id, payer_tax_id_verified, payer_verified_name)",
       )
       .order("id");
     // Surface the failure (don't leave the UI stuck on the skeleton, and don't
@@ -298,7 +298,7 @@ export function useHoldings(): {
         sectorId: r.bonds!.sector_id,
         rating: r.bonds!.rating,
         couponRate: Number(r.bonds!.coupon_rate),
-        couponFreq: r.bonds!.coupon_freq,
+        couponFreq: r.coupon_freq ?? r.bonds!.coupon_freq,
         issueDate: r.bonds!.issue_date,
         maturityDate: r.bonds!.maturity_date,
         totalInstallments: r.bonds!.total_installments,
@@ -344,7 +344,7 @@ export function useTimeline(): {
     const { data, error } = await supabase
       .from("payouts")
       .select(
-        "installment, amount, payout_date, holdings!inner(id, bonds(symbol, issuer, total_installments, sectors(color)))",
+        "installment, amount, payout_date, holdings!inner(id, bonds(symbol, issuer, sectors(color)))",
       )
       .order("payout_date");
     if (error) {
@@ -359,14 +359,15 @@ export function useTimeline(): {
     const rows = data as unknown as PayoutRow[];
     // Continuous month timeline spanning the start year through the year of the
     // final payout, so the user can scroll all the way to their last coupon.
-    // Start = current year when it has payouts, else the next upcoming year,
-    // else the earliest — end = the last payout year.
+    // Start = last year when it has payouts (its return is filed January to
+    // April, so it can't vanish on New Year's Day), else this year, else the
+    // next upcoming one, else the earliest. End = the last payout year.
     const years = [
       ...new Set(rows.map((r) => new Date(r.payout_date).getFullYear())),
     ].sort((a, b) => a - b);
     const now = new Date().getFullYear();
     const startYear = Math.min(
-      (years.includes(now) ? now : years.find((y) => y > now)) ?? years[0],
+      years.find((y) => y >= now - 1) ?? years[0],
       years[years.length - 1],
     );
     const endYear = years[years.length - 1];
@@ -381,6 +382,10 @@ export function useTimeline(): {
         });
       }
     }
+    // Count each holding's own coupons: the catalog total is for the catalog's
+    // frequency, which this holder may have corrected.
+    const totals = new Map<string, number>();
+    for (const r of rows) totals.set(r.holdings.id, Math.max(totals.get(r.holdings.id) ?? 0, Number(r.installment)));
     const idxOf = (y: number, m: number) => (y - startYear) * 12 + m;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -388,11 +393,12 @@ export function useTimeline(): {
       const d = new Date(row.payout_date);
       if (d.getFullYear() < startYear || d.getFullYear() > endYear) continue;
       const bond = row.holdings.bonds;
+      const total = totals.get(row.holdings.id)!;
       skeleton[idxOf(d.getFullYear(), d.getMonth())].payouts.push({
         id: `${row.holdings.id}-${row.installment}`,
         issuer: bond.issuer,
         symbol: bond.symbol,
-        installment: `${row.installment}/${bond.total_installments}`,
+        installment: `${row.installment}/${total}`,
         payoutDate: d.toLocaleDateString("en-GB", {
           day: "numeric",
           month: "short",
@@ -402,7 +408,7 @@ export function useTimeline(): {
         amount: Number(row.amount),
         color: bond.sectors?.color ?? undefined,
         // Bond fully redeemed once its last coupon has been paid.
-        completed: Number(row.installment) === bond.total_installments && d < today,
+        completed: Number(row.installment) === total && d < today,
       });
     }
     setMonths(skeleton);
