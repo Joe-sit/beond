@@ -16,8 +16,8 @@ import wordmark from "../assets/landing-logo.svg?raw";
 const SUPPORT_EMAIL = "beond.support@gmail.com";
 const LINE_OA = "@beond";
 /** Last substantive change. Shown to the reader and used for consent records. */
-const EFFECTIVE = { th: "24 ธันวาคม 2569", en: "24 December 2026" };
-const VERSION = "1.0";
+const EFFECTIVE = { th: "30 ธันวาคม 2569", en: "30 December 2026" };
+const VERSION = "1.1";
 
 type Lang = "th" | "en";
 
@@ -84,6 +84,14 @@ const PROCESSORS: Processor[] = [
     role: {
       th: "แสดงโลโก้ของบริษัทผู้ออกหุ้นกู้ — ส่งเฉพาะชื่อโดเมนของบริษัท",
       en: "Shows issuer logos — only the company's domain name is sent",
+    },
+    where: { th: "สหรัฐอเมริกา", en: "United States" },
+  },
+  {
+    name: { th: "ผู้ให้บริการโฆษณา (Google AdSense)", en: "Advertising provider (Google AdSense)" },
+    role: {
+      th: "แสดงโฆษณาในแอป เฉพาะเมื่อคุณยอมรับคุกกี้โฆษณา — ไม่ได้รับข้อมูลพอร์ต สลิป หรือภาษีของคุณจากเรา",
+      en: "Shows ads in the app, only if you accept advertising cookies — we give it none of your portfolio, slips or tax figures",
     },
     where: { th: "สหรัฐอเมริกา", en: "United States" },
   },
@@ -244,12 +252,14 @@ const T = {
   },
   cookies: {
     th: [
-      "เราไม่ใช้คุกกี้เพื่อโฆษณาหรือติดตามข้ามเว็บไซต์",
+      "เว็บนี้แสดงโฆษณาจาก Google AdSense เฉพาะเมื่อคุณกด “ยอมรับ” ในแถบคุกกี้ ก่อนหน้านั้นหรือถ้าคุณไม่ยอมรับ จะไม่มีการโหลดโค้ดหรือคุกกี้โฆษณาเลย และแอปใช้งานได้ครบเหมือนเดิม",
+      "ถ้าคุณยอมรับ Google อาจใช้คุกกี้และข้อมูลอย่างที่อยู่ IP เพื่อแสดงและวัดผลโฆษณา รวมถึงโฆษณาตามความสนใจจากเว็บไซต์อื่น เราไม่ส่งข้อมูลพอร์ต สลิป หรือภาษีของคุณให้ Google เพื่อการโฆษณา",
       "เบราว์เซอร์ของคุณเก็บโทเคนเซสชันไว้เพื่อให้ไม่ต้องเข้าสู่ระบบใหม่ทุกครั้ง และเก็บภาษาที่เลือกไว้",
       "Vercel Analytics และ Speed Insights เก็บสถิติหน้าเว็บแบบไม่ระบุตัวตน ไม่ผูกกับบัญชีของคุณ",
     ],
     en: [
-      "We use no advertising or cross-site tracking cookies.",
+      "This site shows Google AdSense ads only if you press “ยอมรับ” (accept) in the cookie bar. Until then, or if you decline, no advertising code or cookies are loaded and the app works in full.",
+      "If you accept, Google may use cookies and data such as your IP address to show and measure ads, including ads based on your activity on other sites. We do not give Google your portfolio, slips or tax figures for advertising.",
       "Your browser holds a session token so you are not asked to sign in on every visit, plus your language choice.",
       "Vercel Analytics and Speed Insights record anonymous page metrics that are not linked to your account.",
     ],

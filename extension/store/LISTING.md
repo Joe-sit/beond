@@ -112,9 +112,12 @@ or evaluated at runtime.
 
 ## Data safety declarations
 
-Answer "No" to every collection category. The extension:
+Tick **Financial and payment information** and nothing else: the extension holds
+the user's interest income and tax withheld. Google requires this even for data
+that never leaves the device (User Data FAQ, question 3). Then tick all three
+certifications. The extension:
 
-- does not collect, transmit or sell any user data;
+- does not transmit or sell any user data;
 - stores the user's own tax figures locally, only until they clear them,
   uninstall, or the app syncs new ones;
 - contains no analytics, no ads, no tracking, and no remote code.
