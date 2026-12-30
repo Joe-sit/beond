@@ -48,6 +48,7 @@ import { useIsDesktop, isDesktopNow } from "../../lib/useIsDesktop";
 import AddBondModal from "../AddBondModal";
 import OnboardingFlow from "./OnboardingFlow";
 import { useScanQuota } from "../../lib/scanQuota";
+import { CHROME_STORE_URL } from "../../lib/extensionStore";
 
 const fmtTHB = (n: number) => new Intl.NumberFormat("th-TH").format(Math.round(n));
 // Interest / tax / income figures show 2 decimals (principal stays whole).
@@ -704,12 +705,13 @@ export default function HomeDashboard({ profile, onLogout }: { profile: AuthProf
               </button>
             ))}
           </div>
-          {/* Both disabled until they ship (extension not yet published; settings
-              page TBD) — kept visible so the layout matches the design. */}
+          {/* Disabled until the extension is on the store, but kept visible so
+              the layout matches the design. */}
           <button
-            disabled
-            title={t("coming_soon")}
-            className="flex items-center gap-3 rounded-2xl border border-[#43507F]/15 bg-[#43507F]/5 px-3 py-2.5 text-sm font-medium text-[#43507F]/50 disabled:cursor-not-allowed"
+            disabled={!CHROME_STORE_URL}
+            onClick={() => CHROME_STORE_URL && window.open(CHROME_STORE_URL, "_blank", "noopener")}
+            title={CHROME_STORE_URL ? undefined : t("coming_soon")}
+            className="flex items-center gap-3 rounded-2xl border border-[#43507F]/15 bg-[#43507F]/5 px-3 py-2.5 text-sm font-medium text-[#43507F] transition hover:bg-[#43507F]/10 disabled:cursor-not-allowed disabled:text-[#43507F]/50 disabled:hover:bg-[#43507F]/5"
           >
             <IconPuzzle size={20} stroke={1.75} />
             {t("nav_download_ext")}

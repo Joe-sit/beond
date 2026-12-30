@@ -1,7 +1,7 @@
 // e-Filing helper panel (efiling.rd.go.th).
 //
 // Shows the 40(4) rows synced from the beond app beside the real form and fills
-// them in — in one click ("กรอกทั้งหมด"), which is the whole point of the thing.
+// them in — in one click ("กรอกเลย"), which is the whole point of the thing.
 //
 // The form is an Angular app with generated ids, so the boxes are found by
 // their Thai captions instead of by selectors (content/autodetect.js). Two
@@ -11,6 +11,7 @@
 // cannot break at all.
 
 const STORAGE_KEY = "beond_bond_data";
+const YEAR_KEY = "beond_tax_year";
 const MAP_KEY = "beond_field_map";
 const POS_KEY = "beond_panel_pos";
 const FIELDS = [
@@ -24,11 +25,12 @@ const fmt = (n) => new Intl.NumberFormat("th-TH", { minimumFractionDigits: 2, ma
 const fmtTaxId = (d) => `${d[0]}-${d.slice(1, 5)}-${d.slice(5, 10)}-${d.slice(10, 12)}-${d[12]}`;
 
 let rows = [];
+let taxYear = null; // พ.ศ. of the synced rows, when the app said
 let fieldMap = {}; // { [pathname]: { issuer_name: selector, … } }
 let picking = null; // index into FIELDS while in "จับคู่ช่อง" mode
 let toolsOpen = false; // the fallback tools are folded away until asked for
 let detailsOpen = false; // the payer list sits behind "รายละเอียด"
-let collapsed = false; // card shrunk to the avatar stack alone
+let collapsed = null; // shrunk to the avatar stack; null until the user decides
 let guideOpen = false; // "วิธีเข้าหน้ากรอก" — the click-path to the 40(4) screen
 let blocks = []; // auto-detected payer blocks, refreshed as the app renders
 // Which payers this visit has written into the form. Kept per row index rather
@@ -37,8 +39,9 @@ let blocks = []; // auto-detected payer blocks, refreshed as the app renders
 const filled = new Set();
 let busy = false; // a fill is running; the panel says so instead of re-entering
 
-chrome.storage.local.get([STORAGE_KEY, MAP_KEY, POS_KEY], (data) => {
+chrome.storage.local.get([STORAGE_KEY, YEAR_KEY, MAP_KEY, POS_KEY], (data) => {
   rows = data[STORAGE_KEY] ?? [];
+  taxYear = data[YEAR_KEY] ?? null;
   fieldMap = data[MAP_KEY] ?? {};
   if (data[POS_KEY]) applyPos(data[POS_KEY]);
   render();
@@ -119,15 +122,15 @@ function faceFor(row, i) {
   dot.style.background = FACE_COLORS[i % FACE_COLORS.length];
   dot.title = name || "";
 
-  // The real logo when the app resolved one. It is loaded over the monogram,
-  // never in place of it: this runs on someone else's page, whose CSP may block
-  // the request outright, and a blank circle would be worse than a letter.
-  const src = typeof row === "object" ? row?.logo_url : null;
-  if (src) {
+  // The real logo when the app sent one — the image itself, so nothing is
+  // fetched from here. Drawn over the monogram, never in place of it: this runs
+  // on someone else's page, whose CSP may refuse it, and a blank circle would
+  // be worse than a letter.
+  const src = typeof row === "object" ? row?.logo : null;
+  if (typeof src === "string" && src.startsWith("data:image/")) {
     const img = document.createElement("img");
     img.className = "beond-face-logo";
     img.alt = "";
-    img.referrerPolicy = "no-referrer";
     img.onload = () => {
       dot.textContent = "";
       dot.style.background = "#fff";
@@ -136,6 +139,21 @@ function faceFor(row, i) {
     img.src = src;
   }
   return dot;
+}
+
+/** The tax year of the return that is open, read off the page's address. */
+function pageYear() {
+  const m = location.pathname.match(/\/(2[56]\d\d)(?=\/|$)/);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Out of the way until there is something to do: open, the card is wide enough
+ * to cover the site's own password box, and someone with nothing synced is here
+ * for another reason. The user's own choice always wins.
+ */
+function isCollapsed() {
+  return collapsed ?? (rows.length === 0 || /\/login(\/|$)/.test(location.pathname));
 }
 
 function render() {
@@ -150,7 +168,7 @@ function render() {
 
   stopGuide(); // the old guide's timer would outlive the DOM it draws into
   host.innerHTML = "";
-  host.classList.toggle("beond-collapsed", collapsed);
+  host.classList.toggle("beond-collapsed", isCollapsed());
   const panel = el("div", "beond-panel");
 
   // ── the card ────────────────────────────────────────────────────────────
@@ -184,22 +202,38 @@ function render() {
     );
     // The one line under the headline carries the problem when there is one:
     // an encouraging subtitle over a dead button is worse than no subtitle.
-    main.append(
-      el(
-        "p",
-        "beond-sub",
-        canFill ? "ข้อมูลรายได้หุ้นกู้จากเว็ปไซต์ beond" : "ยังหาช่องกรอกในหน้านี้ไม่เจอ — เปิดรายละเอียดเพื่อจับคู่ช่องเอง",
-      ),
-    );
+    // Figures going into the wrong year's return is the worst of them.
+    const year = taxYear ? `ปีภาษี ${taxYear}` : "";
+    const open = pageYear();
+    if (taxYear && open && open !== taxYear) {
+      main.append(
+        el("p", "beond-sub beond-warn", `ข้อมูลเป็นของ${year} แต่แบบที่เปิดอยู่เป็นปี ${open} — ตรวจสอบก่อนกรอก`),
+      );
+    } else if (canFill) {
+      main.append(el("p", "beond-sub", `ดอกเบี้ยหุ้นกู้ ${year} จากเว็บไซต์ beond`.replace("  ", " ")));
+    } else {
+      main.append(
+        el("p", "beond-sub", `${year ? `ข้อมูล${year} · ` : ""}ไปที่หน้าเงินได้ 40(4) ก่อน — กด “วิธีเข้าหน้า”`),
+      );
+    }
   }
 
   const actions = el("div", "beond-actions");
-  if (rows.length > 0) {
+  if (rows.length > 0 && canFill) {
     const all = el("button", "beond-primary", busy ? "กำลังกรอก…" : allDone ? "กรอกซ้ำ" : "กรอกเลย");
-    all.disabled = busy || !canFill;
-    all.title = canFill ? "กรอกทุกผู้จ่ายลงในแบบฟอร์ม" : "หาช่องกรอกไม่เจอ — เปิด “รายละเอียด” แล้วกด “จับคู่ช่องเอง”";
-    all.onclick = () => fillAll(all);
+    all.disabled = busy;
+    all.title = "กรอกทุกผู้จ่ายลงในแบบฟอร์ม";
+    all.onclick = () => fillAll();
     actions.append(all);
+  } else {
+    // How to reach the 40(4) screen. Where nothing can be filled it is the
+    // whole answer, so it takes the main button's place.
+    const guideBtn = el("button", "beond-primary", guideOpen ? "ซ่อนวิธี" : "วิธีเข้าหน้า");
+    guideBtn.onclick = () => {
+      guideOpen = !guideOpen;
+      render();
+    };
+    actions.append(guideBtn);
   }
   const detail = el("button", "beond-ghost", detailsOpen ? "ซ่อนรายละเอียด" : "รายละเอียด");
   detail.onclick = () => {
@@ -207,22 +241,13 @@ function render() {
     render();
   };
   actions.append(detail);
-
-  // How to reach the 40(4) screen. Offered on every page, but it is the whole
-  // answer on the pages where nothing can be filled — so there it leads.
-  const guideBtn = el("button", "beond-ghost", guideOpen ? "ซ่อนวิธี" : "วิธีเข้าหน้า");
-  guideBtn.onclick = () => {
-    guideOpen = !guideOpen;
-    render();
-  };
-  actions.append(guideBtn);
   main.append(actions);
   card.append(main);
 
-  const collapse = el("button", "beond-icon-btn", collapsed ? "+" : "–");
+  const collapse = el("button", "beond-icon-btn", isCollapsed() ? "+" : "–");
   collapse.title = "ย่อ/ขยาย";
   collapse.onclick = () => {
-    collapsed = !collapsed;
+    collapsed = !isCollapsed();
     render();
   };
   card.append(collapse);
@@ -230,7 +255,7 @@ function render() {
   panel.append(card);
   makeDraggable(card);
 
-  if (guideOpen) panel.append(buildGuide());
+  if (guideOpen && !(rows.length > 0 && canFill)) panel.append(buildGuide());
 
   // ── details ─────────────────────────────────────────────────────────────
   if (detailsOpen) {
@@ -242,7 +267,8 @@ function render() {
         : mappedUsable
           ? `ใช้ช่องที่จับคู่ไว้ ${mappedCount} ช่อง`
           : "ยังหาช่องกรอกในหน้านี้ไม่เจอ";
-      body.append(el("p", "beond-status", `${rows.length} ผู้จ่ายเงินได้ · ${where}`));
+      const year = taxYear ? `ปีภาษี ${taxYear} · ` : "";
+      body.append(el("p", "beond-status", `${year}${rows.length} ผู้จ่ายเงินได้ · ${where}`));
 
       rows.forEach((r, i) => {
         const isDone = filled.has(i);
@@ -442,6 +468,73 @@ function writeMapped(row) {
   return written;
 }
 
+const digitsOf = (s) => String(s ?? "").replace(/\D/g, "");
+const amountOf = (s) => Number(String(s ?? "").replace(/[^\d.]/g, ""));
+
+/** Nothing typed yet. A form may seed its boxes with "0.00" or an id mask. */
+function isBlank(block) {
+  return FIELDS.every((f) => !block[f.key] || /^[\s0.,_-]*$/.test(block[f.key].value));
+}
+
+/** Is this block already about this payer? */
+function isPayer(block, row) {
+  return block.issuer_tax_id
+    ? digitsOf(block.issuer_tax_id.value) === row.issuer_tax_id
+    : block.issuer_name?.value.trim() === row.issuer_name.trim();
+}
+
+/**
+ * The block a payer belongs in: the one already carrying them, so filling twice
+ * corrects rather than duplicates, else the first empty one. Never a block that
+ * holds somebody else — those are figures the user entered, not ours to replace.
+ */
+function blockFor(row) {
+  const ours = blocks.filter((b) => !hasOtherIncomeType(b.__row));
+  return ours.find((b) => isPayer(b, row)) ?? ours.find(isBlank) ?? null;
+}
+
+/** Did the form keep what was written? It may reject or reformat a value. */
+function holds(row) {
+  const block = blocks.find((b) => isPayer(b, row) && !hasOtherIncomeType(b.__row));
+  return Boolean(
+    block &&
+      ["gross_interest", "wht_amount"].every((k) => !block[k] || amountOf(block[k].value) === row[k]),
+  );
+}
+
+/**
+ * Put one payer into the form, adding a row if every row is taken. True only
+ * once the form is seen holding the figures.
+ */
+async function placeRow(row, index) {
+  if (!blockFor(row)) {
+    // Ask the card these rows belong to, not the first card on the page.
+    const add = findAddRowButton(blocks[blocks.length - 1]?.__row ?? document);
+    trace({ step: "add-row", row: index, button: add ? tidy(add.textContent).slice(0, 40) : null });
+    if (!add) return false;
+    pressLikeAMouse(add);
+    blocks = await waitForBlocks(blocks.length + 1);
+    trace({ step: "after-add", row: index, blocks: blocks.length });
+    if (!blockFor(row)) return false;
+  }
+  // Every payer carries its own income-type picker, including the rows just
+  // added, and setting one re-renders the fields under it — so it is set per
+  // row and the page re-read before anything is written into it.
+  await chooseIncomeType(blockFor(row).__row);
+  blocks = detectBlocks();
+  const block = blockFor(row);
+  if (!block) {
+    trace({ step: "row-vanished", row: index, blocks: blocks.length });
+    return false;
+  }
+  const wrote = writeBlock(block, row);
+  await sleep(150); // let the row's change handlers settle before reading back
+  blocks = detectBlocks();
+  const kept = holds(row);
+  trace({ step: "write", row: index, fields: wrote, kept });
+  return kept;
+}
+
 /** Re-read the page until it has `want` blocks, or the wait runs out. */
 async function waitForBlocks(want, ms = 1800) {
   const until = Date.now() + ms;
@@ -455,9 +548,8 @@ async function waitForBlocks(want, ms = 1800) {
 /**
  * Fill every payer in one click.
  *
- * One payer at a time: set that row's income type, write its figures, press the
- * card's own "เพิ่มรายการอื่น", repeat. Filling before adding
- * is deliberate — the form can refuse to grow while the row on screen is still
+ * One payer at a time: find or add its row, set the income type, write its
+ * figures, repeat. Filling before adding is deliberate — the form can refuse to grow while the row on screen is still
  * empty, and pressing a button that does nothing, repeatedly, is how a helper
  * turns into a mess.
  *
@@ -465,7 +557,7 @@ async function waitForBlocks(want, ms = 1800) {
  * how far it got — a partial fill the user can see beats a silent one they
  * cannot.
  */
-async function fillAll(btn) {
+async function fillAll() {
   if (busy) return;
   busy = true;
   render();
@@ -477,47 +569,23 @@ async function fillAll(btn) {
 
   let done = 0;
   let stuck = false;
-  for (let i = 0; i < rows.length; i += 1) {
-    if (!blocks[i]) {
-      // Ask the card this row belongs to, not the first card on the page.
-      const add = findAddRowButton(blocks[i - 1]?.__row ?? blocks[0]?.__row ?? document);
-      trace({ step: "add-row", row: i, button: add ? tidy(add.textContent).slice(0, 40) : null });
-      if (!add) {
+  if (blocks.length) {
+    for (let i = 0; i < rows.length; i += 1) {
+      if (!(await placeRow(rows[i], i))) {
         stuck = true;
         break;
       }
-      pressLikeAMouse(add);
-      blocks = await waitForBlocks(i + 1);
-      trace({ step: "after-add", row: i, blocks: blocks.length });
-      if (!blocks[i]) {
-        stuck = true;
-        break;
-      }
-    }
-    // Every payer carries its own income-type picker, including the rows just
-    // added, and setting one re-renders the fields under it — so it is set per
-    // row and the page re-read before anything is written into it.
-    await chooseIncomeType(blocks[i].__row);
-    blocks = detectBlocks();
-    if (!blocks[i]) {
-      trace({ step: "row-vanished", row: i, blocks: blocks.length });
-      stuck = true;
-      break;
-    }
-    const wrote = writeBlock(blocks[i], rows[i]);
-    trace({ step: "write", row: i, fields: wrote });
-    if (wrote > 0) {
       done += 1;
       filled.add(i);
     }
-    await sleep(120); // let the row's change handlers settle before the next
-  }
-
-  // Nothing auto-detected: fall back to the hand-taught boxes, which can only
-  // ever hold one payer at a time.
-  if (done === 0 && rows.length) {
+  } else if (rows.length) {
+    // Nothing auto-detected: fall back to the hand-taught boxes, which can only
+    // ever hold one payer at a time.
     await chooseIncomeType(document);
-    done = writeMapped(rows[0]) > 0 ? 1 : 0;
+    if (writeMapped(rows[0]) > 0) {
+      done = 1;
+      filled.add(0);
+    }
   }
 
   busy = false;
@@ -544,16 +612,24 @@ async function fillAll(btn) {
     node.textContent = label;
     setTimeout(render, 2600);
   }
-  void btn;
 }
 
 /** Fill a single payer — into its own detected block, or the mapped boxes. */
 async function fillRow(row, btn, index) {
-  const block = blocks[index];
-  await chooseIncomeType(block?.__row ?? document);
-  const written = block ? writeBlock(block, row) : writeMapped(row);
-  if (written) filled.add(index);
-  btn.textContent = written ? "กรอกแล้ว" : "หาช่องไม่เจอ";
+  if (busy) return;
+  busy = true;
+  resetTrace();
+  blocks = detectBlocks();
+  let ok;
+  if (blocks.length) {
+    ok = await placeRow(row, index);
+  } else {
+    await chooseIncomeType(document);
+    ok = writeMapped(row) > 0;
+  }
+  busy = false;
+  if (ok) filled.add(index);
+  btn.textContent = ok ? "กรอกแล้ว" : "กรอกไม่สำเร็จ";
   setTimeout(render, 1600);
 }
 
@@ -574,16 +650,18 @@ function setValue(node, value) {
 // ── keeping up with the app ────────────────────────────────────────────────
 // The form is a single-page app: the boxes appear, disappear and move as the
 // user navigates it. Re-scan when the DOM settles, and only redraw when the
-// count actually changed, so the panel is never the thing causing a re-render
+// count (or the page's address) actually changed, so the panel is never the thing causing a re-render
 // storm.
 let rescanTimer = null;
+let seenPath = location.pathname;
 function scheduleRescan() {
   clearTimeout(rescanTimer);
   rescanTimer = setTimeout(() => {
     if (busy || picking !== null) return;
     const next = detectBlocks();
-    const changed = next.length !== blocks.length;
+    const changed = next.length !== blocks.length || location.pathname !== seenPath;
     blocks = next;
+    seenPath = location.pathname;
     if (changed) render();
   }, 400);
 }
@@ -602,6 +680,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     rows = changes[STORAGE_KEY].newValue ?? [];
     filled.clear(); // a fresh sync is a fresh set of payers; old ticks would lie
   }
+  if (changes[YEAR_KEY]) taxYear = changes[YEAR_KEY].newValue ?? null;
   if (changes[MAP_KEY]) fieldMap = changes[MAP_KEY].newValue ?? {};
   render();
 });

@@ -13,6 +13,7 @@ import Vara from "vara";
 import varaFont from "vara/fonts/Satisfy/SatisfySL.json?url";
 import { IconExternalLink } from "@tabler/icons-react";
 import { LINE_OA_ADD_URL } from "../../lib/auth";
+import { CHROME_STORE_URL } from "../../lib/extensionStore";
 import wordmark from "../../assets/landing-logo.svg?raw";
 import dashboardArt from "../../assets/landing/bento/dashboard.webp";
 import dashboardMascot from "../../assets/landing/bento/dashboard-mascot.svg";
@@ -21,11 +22,6 @@ import efilingArt from "../../assets/landing/bento/efiling.svg";
 import ocrArt from "../../assets/landing/bento/ocr.svg";
 import lineQr from "../../assets/landing/bento/line-qr.png";
 import lineMark from "../../assets/landing/bento/line-icon.png";
-
-/** The extension's Chrome Web Store listing. Null until it is published: the
- *  tile then says so instead of linking to the store's front page, where a
- *  visitor would search for something that is not there yet. */
-const CHROME_STORE_URL: string | null = null;
 
 /**
  * The bento assembles itself as the splash card settles onto its slot: each

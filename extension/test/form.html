@@ -1,0 +1,122 @@
+<!doctype html>
+<!--
+  Test fixture for scripts/test-extension.mjs. Not the Revenue Department's page
+  and never shown to anyone: it reproduces only the traits of the real 40(4)
+  screen that the content script has to cope with —
+
+   · boxes with no id, name, placeholder or label of their own;
+   · one validation summary naming all of a row's fields, in order;
+   · a custom income-type dropdown ABOVE each row, options portalled to <body>;
+   · Angular state classes that differ between a used row and a new one;
+   · choosing a type re-renders the row's inputs;
+   · amounts reformatted on blur; no new row while the last one is empty.
+-->
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { font-family: system-ui; padding: 24px; }
+      .line { display: flex; gap: 8px; margin: 6px 0 18px; }
+      .line input { width: 180px; height: 28px; }
+      .ng-select-container { border: 1px solid #999; padding: 6px; width: 560px; }
+      .ng-option { padding: 6px; border: 1px solid #ddd; background: #fff; }
+      .summary { font-size: 11px; color: #a00; }
+    </style>
+  </head>
+  <body>
+    <nav><button class="dropdown-item">ดอกเบี้ย เมนูของเว็บ</button></nav>
+    <h2>ดอกเบี้ย เงินปันผล (มาตรา 40(4))</h2>
+    <div id="card"></div>
+    <script>
+      const OPTIONS = [
+        "ดอกเบี้ยเงินฝากธนาคาร",
+        "ดอกเบี้ย (เฉพาะที่ไม่เลือกเสียภาษีในอัตราร้อยละ 15.0)/เงินเทียบเท่าเงินปันผลจาก THAI NVDR",
+        "เงินปันผล (เครดิตภาษี 20/80)",
+      ];
+      const KEYS = ["gross", "wht", "id"];
+      const params = new URLSearchParams(location.search);
+      // Rows the user already has on screen: [{ type, gross, wht, id }]
+      const model = JSON.parse(params.get("rows") ?? "[{}]");
+      const deaf = params.has("deaf"); // the form throws typed values away
+      window.model = model;
+
+      const card = document.getElementById("card");
+      const money = (v) => (v ? Number(v).toLocaleString("en-US", { minimumFractionDigits: 2 }) : v);
+
+      function inputsFor(m, line, used) {
+        line.querySelectorAll("input, .summary").forEach((n) => n.remove());
+        for (const k of KEYS) {
+          const input = document.createElement("input");
+          input.type = "text";
+          input.value = m[k] ?? (k === "id" ? "" : "0.00");
+          input.addEventListener("input", () => { if (!deaf) m[k] = input.value.replace(/,/g, ""); });
+          input.addEventListener("blur", () => {
+            if (deaf) input.value = "";
+            else if (k !== "id") input.value = money(m[k]) ?? "";
+          });
+          line.append(input);
+        }
+        if (used) {
+          const p = document.createElement("span");
+          p.className = "summary";
+          p.textContent = "เงินได้ทั้งหมด โปรดกรอก ภาษีหัก ณ ที่จ่าย โปรดกรอก เลขผู้จ่ายเงินได้ โปรดกรอก";
+          line.append(p);
+        }
+      }
+
+      function addRow(m, first) {
+        const pick = document.createElement("ng-select");
+        const box = document.createElement("div");
+        box.className = "ng-select-container";
+        pick.append(box);
+        const line = document.createElement("div");
+        line.className = `line ${first ? "ng-touched ng-dirty" : "ng-untouched ng-pristine"} ng-invalid`;
+        const show = () => {
+          box.innerHTML = m.type
+            ? `<span class="ng-placeholder"></span><span class="ng-value"></span>`
+            : `<span class="ng-placeholder">เลือกประเภทของเงินได้</span>`;
+          if (m.type) box.querySelector(".ng-value").textContent = m.type;
+          const search = document.createElement("input");
+          search.type = "text";
+          search.setAttribute("role", "combobox");
+          box.append(search);
+        };
+        show();
+        box.addEventListener("mousedown", () => {
+          document.querySelectorAll(".ng-dropdown-panel").forEach((n) => n.remove());
+          const panel = document.createElement("div");
+          panel.className = "ng-dropdown-panel";
+          for (const o of OPTIONS) {
+            const opt = document.createElement("div");
+            opt.className = "ng-option";
+            opt.textContent = o;
+            opt.addEventListener("click", () => {
+              m.type = o;
+              show();
+              panel.remove();
+              inputsFor(m, line, first); // the framework redraws the row
+            });
+            panel.append(opt);
+          }
+          document.body.append(panel);
+        });
+        inputsFor(m, line, first);
+        card.insertBefore(pick, add);
+        card.insertBefore(line, add);
+      }
+
+      const add = document.createElement("button");
+      add.type = "button";
+      add.textContent = "เพิ่มรายการอื่น";
+      add.addEventListener("click", () => {
+        const last = model[model.length - 1];
+        if (last && KEYS.some((k) => !last[k])) return; // the real one refuses too
+        const m = {};
+        model.push(m);
+        addRow(m, false);
+      });
+      card.append(add);
+      model.forEach((m, i) => addRow(m, i === 0));
+    </script>
+  </body>
+</html>

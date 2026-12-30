@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "fetch:bonds": "node scripts/fetch-bond-catalog.mjs",
     "build:ext": "node scripts/pack-extension.mjs",
-    "shots:ext": "node scripts/make-store-shots.mjs"
+    "shots:ext": "node scripts/make-store-shots.mjs",
+    "test:ext": "node scripts/test-extension.mjs"
   },
   "dependencies": {
     "@heroui/react": "^3.2.1",

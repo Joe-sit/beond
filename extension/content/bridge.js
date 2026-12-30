@@ -7,10 +7,12 @@
 //   app  → { marker: "beond-efiling", dir: "req", type, nonce, payload }
 //   here → { marker: "beond-efiling", dir: "ack", nonce, ok }
 //
-// Types: PING (presence check) and SYNC_BONDS (payload = EfilingRow[]).
+// Types: PING (presence check) and SYNC_BONDS (payload = EfilingRow[], with the
+// payer's logo inlined as a data URL under `logo`).
 
 const MARKER = "beond-efiling";
 const STORAGE_KEY = "beond_bond_data";
+const YEAR_KEY = "beond_tax_year";
 
 // Only ever trust same-window messages carrying our marker. Any page can post
 // into its own window, so the payload is validated field by field below before
@@ -41,7 +43,7 @@ window.addEventListener("message", (event) => {
     // error the user has to interpret.
     try {
       chrome.storage.local.set(
-        { [STORAGE_KEY]: rows, beond_synced_at: Date.now(), beond_origin: window.location.origin },
+        { [STORAGE_KEY]: rows, [YEAR_KEY]: taxYearOf(msg.payload), beond_synced_at: Date.now() },
         () => ack(!chrome.runtime.lastError),
       );
     } catch {
@@ -53,20 +55,22 @@ window.addEventListener("message", (event) => {
   ack(false);
 });
 
-// The only host a payer logo may come from. The URL is loaded by the panel on
-// efiling.rd.go.th, so an arbitrary one would be a beacon telling its owner who
-// is on the filing page and when — accepting any https URL here would hand that
-// to whatever posted the message.
-const LOGO_HOST = "img.logo.dev";
+// A payer logo arrives as the image itself, never as a link: the panel draws it
+// on efiling.rd.go.th, and a link there would tell its host who is on the filing
+// page and when. Anything that is not a small inline bitmap is dropped.
+const LOGO_DATA = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+const LOGO_MAX = 60_000; // characters
 
 function sanitizeLogo(value) {
-  if (typeof value !== "string" || value.length > 500) return null;
-  try {
-    const u = new URL(value);
-    return u.protocol === "https:" && u.hostname === LOGO_HOST ? u.href : null;
-  } catch {
-    return null;
-  }
+  return typeof value === "string" && value.length <= LOGO_MAX && LOGO_DATA.test(value) ? value : null;
+}
+
+// The one tax year (พ.ศ.) every row belongs to, or null if they disagree or it
+// is missing — the panel then shows no year rather than a wrong one.
+function taxYearOf(payload) {
+  const years = new Set(payload.map((r) => Number(r.tax_year)));
+  const [year] = years;
+  return years.size === 1 && Number.isInteger(year) && year >= 2500 && year < 2700 ? year : null;
 }
 
 // Accept only well-formed 40(4) rows: a 13-digit payer id and finite,
@@ -89,7 +93,7 @@ function sanitizeRows(payload) {
       wht_amount: Math.round(wht * 100) / 100,
       // Optional and never fatal: a bad logo drops to a monogram rather than
       // rejecting a row whose figures are fine.
-      logo_url: sanitizeLogo(r.logo_url),
+      logo: sanitizeLogo(r.logo),
     });
   }
   return out;

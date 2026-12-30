@@ -38,8 +38,8 @@ import {
 
 /** Rows the stubbed storage hands the panel. Real shape, invented figures. */
 const DEMO_ROWS = [
-  { issuer_name: "บมจ. บีทีเอส กรุ๊ป โฮลดิ้งส์", issuer_tax_id: "0107536000421", gross_interest: 47830.14, wht_amount: 7174.52, logo_url: null },
-  { issuer_name: "บมจ. แสนสิริ", issuer_tax_id: "0107537002460", gross_interest: 38460, wht_amount: 5769, logo_url: null },
+  { issuer_name: "บมจ. บีทีเอส กรุ๊ป โฮลดิ้งส์", issuer_tax_id: "0107536000421", gross_interest: 47830.14, wht_amount: 7174.52, logo: null },
+  { issuer_name: "บมจ. แสนสิริ", issuer_tax_id: "0107537002460", gross_interest: 38460, wht_amount: 5769, logo: null },
 ];
 
 /**
@@ -55,7 +55,7 @@ function mountRealPanel(): () => void {
   if (w.__beondPanelMounted) return () => {};
   w.__beondPanelMounted = true;
 
-  const store: Record<string, unknown> = { beond_bond_data: DEMO_ROWS };
+  const store: Record<string, unknown> = { beond_bond_data: DEMO_ROWS, beond_tax_year: new Date().getFullYear() + 543 };
   w.chrome = {
     storage: {
       local: {

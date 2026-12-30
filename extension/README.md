@@ -27,15 +27,31 @@ beond app  ──window.postMessage──▶  content/bridge.js  ──chrome.st
   and stores the rows under `beond_bond_data`. Changing the message shape means
   changing both files together.
 - `content/efiling.js` renders the panel on the RD site.
+- Payer logos are sent as small inline images, never as links: loading one from
+  the RD page would tell the logo host who is filing, and when.
+
+## Test and package
+
+- `npm run test:ext` loads this folder into Chromium as a real extension and
+  drives it end to end. Both sites are answered locally (`test/form.html` stands
+  in for the 40(4) page), so it never touches the Revenue Department's servers.
+- `npm run build:ext` writes `beond-extension-<version>.zip` for the store,
+  without the `localhost` matches in `manifest.json`. Bump `version` first: the
+  store refuses a number it has already seen.
 
 ## How the boxes are found
 
-**กรอกทั้งหมด** fills every payer in one click, with nothing taught to the panel
+**กรอกเลย** fills every payer in one click, with nothing taught to the panel
 first. The RD form is an Angular app with generated ids, so `content/autodetect.js`
 finds the boxes the way a person does — by reading the Thai caption beside each
 one (`label[for]`, `aria-label`, `mat-form-field`, a table's header cell…) and
 grouping them into one block per payer. If the form shows fewer rows than there
 are payers, its own "เพิ่มรายการ" button is pressed and the page re-scanned.
+
+A payer goes into the row already carrying their tax id, else the first empty
+row, else a new one — never over somebody else's figures, and never into a row
+declared as another income type. A row counts as filled only once the form is
+read back and still holds the numbers.
 
 Two fallbacks sit behind that, because a filing is not a place to be clever and
 wrong:
@@ -67,11 +83,8 @@ its old state.
       over `store/demo-form.html` — a plain form that labels itself a demo,
       because a store screenshot must never pass itself off as the Revenue
       Department's site.
-- [ ] A reviewer test account. The app signs in with LINE, so a reviewer cannot
-      make one; without it they can only see the panel's empty state.
-- [ ] Walk one real filing end to end and note the mapped selectors; if they
-      turn out to be stable, ship them as defaults so most users never map.
-- [ ] Fill in `CHROME_STORE_URL` once the listing exists — three places:
-      `src/components/home2/YearlySummaryView.tsx`,
-      `src/components/landing/BentoFeatures.tsx`,
-      `src/components/landing/LandingPage.tsx`.
+- [x] Reviewer access: no account needed, see "Notes for the reviewer" in
+      `store/LISTING.md`.
+- [ ] Walk one real filing end to end on the live 40(4) page.
+- [ ] Set `CHROME_STORE_URL` in `src/lib/extensionStore.ts` once the listing
+      exists; every install link in the app follows it.

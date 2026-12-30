@@ -21,6 +21,7 @@ import SlipsIntoFolder from "./SlipsIntoFolder";
 import { useIsDesktop } from "../../lib/useIsDesktop";
 import BentoFeatures from "./BentoFeatures";
 import EfilingAct from "./EfilingAct";
+import { CHROME_STORE_URL } from "../../lib/extensionStore";
 
 // The 3D hero pulls in three + r3f — code-split so the first paint (headline
 // and clouds) never waits on the renderer.
@@ -37,10 +38,6 @@ interface Props {
 
 /** Where support mail lands. */
 const SUPPORT_EMAIL = "beond.support@gmail.com";
-/** The extension's Chrome Web Store listing — null until it is published, and
- *  until then the footer points at the e-Filing section on this page instead
- *  of at the store's front page. Keep in step with BentoFeatures. */
-const CHROME_STORE_URL: string | null = null;
 
 /** Entrance for the hero's text: up and in, on a long ease-out. */
 const RISE = {

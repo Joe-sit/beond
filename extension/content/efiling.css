@@ -151,6 +151,11 @@
   color: var(--beond-ink-soft);
 }
 
+/* The open return is for a different year than the figures. */
+#beond-efiling-panel .beond-warn {
+  color: #b45309;
+}
+
 #beond-efiling-panel .beond-actions {
   display: flex;
   flex-wrap: wrap;
@@ -224,22 +229,30 @@
 }
 
 /* Collapsed: the art panel alone, as a badge that says how many are waiting. */
-#beond-efiling-panel .beond-collapsed .beond-panel {
+#beond-efiling-panel.beond-collapsed .beond-panel {
   width: auto;
 }
 
-#beond-efiling-panel .beond-collapsed .beond-main,
-#beond-efiling-panel .beond-collapsed .beond-details {
+#beond-efiling-panel.beond-collapsed .beond-main,
+#beond-efiling-panel.beond-collapsed .beond-guide,
+#beond-efiling-panel.beond-collapsed .beond-details {
   display: none;
 }
 
-#beond-efiling-panel .beond-collapsed .beond-art {
+#beond-efiling-panel.beond-collapsed .beond-art {
   width: auto;
-  padding: 14px 18px;
+  padding: 14px 40px 14px 18px;
   border-radius: 24px;
 }
 
-#beond-efiling-panel .beond-collapsed .beond-face {
+/* Beside the faces rather than on top of the last one. */
+#beond-efiling-panel.beond-collapsed .beond-icon-btn {
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+}
+
+#beond-efiling-panel.beond-collapsed .beond-face {
   width: 34px;
   height: 34px;
   margin-right: -12px;
@@ -250,7 +263,7 @@
    Everything the card doesn't say. Folded away by default: it exists for the
    moment the user doubts the one button, not before it. */
 #beond-efiling-panel .beond-details {
-  padding: 0 20px 20px;
+  padding: 14px 20px 20px;
 }
 
 #beond-efiling-panel .beond-status,

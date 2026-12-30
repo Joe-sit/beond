@@ -14,6 +14,7 @@ import JarWidget from "./JarWidget";
 import EfilingSealOverlay, { SEAL_AT } from "./EfilingSealOverlay";
 import TaxReportPrint from "./TaxReportPrint";
 import { getIssuerLogoUrl, issuerName } from "../../lib/issuerLogo";
+import { CHROME_STORE_URL } from "../../lib/extensionStore";
 
 const fmtTHB = (n: number) =>
   new Intl.NumberFormat("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
@@ -30,7 +31,6 @@ const efilingUrl = (yearBE: number) =>
 const STAGE_W = 420;
 const STAGE_H = 520;
 const STAGE_ZOOM = 76;
-const CHROME_STORE_URL = "https://chromewebstore.google.com/"; // TODO: /detail/<beond-ext-id>
 
 // Full Thai month name (as the timeline stores it) → short label for the coin
 // calendar slots.
@@ -69,20 +69,24 @@ export default function YearlySummaryView({ docs }: { docs: TaxDoc[] }) {
 
   // Open on the same year the home chart/jar is showing (BE), so the collected
   // slips there line up with this summary. Fall back to the current tax year,
-  // then the newest year with data.
+  // then the newest year with data. From January to April the return being filed
+  // is last year's, so that one wins as long as it has slips to file.
   const viewedBE = useViewedYear();
   const defaultYear = useMemo(() => {
     if (!years.length) return null;
+    const lastYear = currentTaxYearBE() - 1;
+    const filingSeason = new Date().getMonth() <= 3;
+    if (filingSeason && docs.some((d) => d.status === "confirmed" && d.taxYear === lastYear)) return lastYear;
     for (const cand of [Number(viewedBE), currentTaxYearBE()]) {
       if (Number.isFinite(cand) && years.includes(cand)) return cand;
     }
     return years[0];
-  }, [years, viewedBE]);
+  }, [years, viewedBE, docs]);
 
-  const [year, setYear] = useState<number | null>(null);
-  useEffect(() => {
-    if (year == null && defaultYear != null) setYear(defaultYear);
-  }, [defaultYear, year]);
+  // Follows the default until the user picks, so slips that load after the
+  // timeline can still move it to the right year.
+  const [picked, setPicked] = useState<number | null>(null);
+  const year = picked ?? defaultYear;
 
   const rows = useMemo(() => (year == null ? [] : buildEfilingRows(docs, year)), [docs, year]);
   const unfilable = useMemo(() => (year == null ? 0 : countUnfilable(docs, year)), [docs, year]);
@@ -258,7 +262,7 @@ export default function YearlySummaryView({ docs }: { docs: TaxDoc[] }) {
         {years.length > 0 && (
           <Select
             selectedKey={year != null ? String(year) : null}
-            onSelectionChange={(k) => k != null && setYear(Number(k))}
+            onSelectionChange={(k) => k != null && setPicked(Number(k))}
           >
             <Select.Trigger className="flex min-w-32 items-center justify-between gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink">
               <Select.Value />
@@ -380,14 +384,20 @@ export default function YearlySummaryView({ docs }: { docs: TaxDoc[] }) {
             <p className="text-xs leading-relaxed text-amber-800/80">
               ส่วนเสริม Chrome ที่กรอกข้อมูลลง e-Filing ให้อัตโนมัติ
             </p>
-            <a
-              href={CHROME_STORE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex h-11 items-center justify-center rounded-xl bg-brand-blue px-4 text-sm font-medium text-white transition hover:bg-[#215688]"
-            >
-              ติดตั้งจาก Chrome Web Store
-            </a>
+            {CHROME_STORE_URL ? (
+              <a
+                href={CHROME_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex h-11 items-center justify-center rounded-xl bg-brand-blue px-4 text-sm font-medium text-white transition hover:bg-[#215688]"
+              >
+                ติดตั้งจาก Chrome Web Store
+              </a>
+            ) : (
+              <span className="flex h-11 items-center justify-center rounded-xl border border-amber-300 px-4 text-sm font-medium text-amber-800">
+                เร็ว ๆ นี้บน Chrome Web Store
+              </span>
+            )}
             <button onClick={recheckExt} className="text-xs font-medium text-brand-blue underline">
               ติดตั้งแล้ว — ตรวจสอบอีกครั้ง
             </button>

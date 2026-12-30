@@ -9,12 +9,9 @@ export interface EfilingRow {
   issuer_tax_id: string;
   gross_interest: number;
   wht_amount: number;
-  /**
-   * The payer's logo, resolved here rather than in the extension: the domain
-   * map and the logo.dev token both live in the app, and a content script has
-   * no business carrying either onto a government site. Null when the issuer
-   * isn't known — the panel then draws a monogram.
-   */
+  /** พ.ศ. The panel shows it, and warns when the open return is another year's. */
+  tax_year: number;
+  /** Where the app finds the payer's logo. Never sent as a link: see inlineLogo. */
   logo_url?: string | null;
 }
 
@@ -47,6 +44,7 @@ export function buildEfilingRows(docs: TaxDoc[], taxYear: number): EfilingRow[] 
         logo_url: d.symbol ? getIssuerLogoUrl(d.symbol) : null,
         gross_interest: d.grossAmount ?? 0,
         wht_amount: d.whtAmount ?? 0,
+        tax_year: taxYear,
       });
     }
   }
@@ -100,8 +98,35 @@ export function detectExtension(): Promise<boolean> {
   return bridgeRequest("PING", undefined, 800);
 }
 
+// Fetch a logo and shrink it into a small data URL. The panel draws it on
+// efiling.rd.go.th, where loading it from logo.dev would tell a third party who
+// is on their tax return and when — so the pixels travel, not the link. Null on
+// any failure; the panel then draws a monogram.
+const LOGO_PX = 96;
+const LOGO_TIMEOUT_MS = 2000;
+async function inlineLogo(url: string | null | undefined): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(LOGO_TIMEOUT_MS) });
+    if (!res.ok) return null;
+    const bmp = await createImageBitmap(await res.blob());
+    const scale = Math.min(1, LOGO_PX / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    return canvas.toDataURL("image/png");
+  } catch {
+    return null;
+  }
+}
+
 // Push rows into the extension's storage. Resolves true once the bridge acks the
 // write; false if the extension isn't there or didn't respond.
-export function syncToExtension(rows: EfilingRow[]): Promise<boolean> {
-  return bridgeRequest("SYNC_BONDS", rows, 2500);
+export async function syncToExtension(rows: EfilingRow[]): Promise<boolean> {
+  const payload = await Promise.all(
+    rows.map(async ({ logo_url, ...row }) => ({ ...row, logo: await inlineLogo(logo_url) })),
+  );
+  return bridgeRequest("SYNC_BONDS", payload, 2500);
 }

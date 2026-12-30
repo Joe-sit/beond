@@ -20,7 +20,7 @@
 // user still confirms what happened. When a guess comes up empty the panel
 // falls back to the manual "จับคู่ช่อง" mapping, which cannot break.
 
-/* exported detectBlocks, findAddRowButton, pressLikeAMouse, chooseIncomeType, describeForm, trace, getTrace, resetTrace */
+/* exported detectBlocks, findAddRowButton, pressLikeAMouse, chooseIncomeType, hasOtherIncomeType, describeForm, trace, getTrace, resetTrace */
 
 /** What each of the four values is captioned as. */
 const FIELD_PATTERNS = {
@@ -296,6 +296,14 @@ function orderedKeys(block) {
   );
 }
 
+/** An element's classes without Angular's form state, which differs between a
+ *  row someone has typed into and the identical one just added below it. */
+function layoutClass(node) {
+  return [...node.classList]
+    .filter((c) => !/^ng-(untouched|touched|pristine|dirty|valid|invalid|pending|submitted)$/.test(c))
+    .join(" ");
+}
+
 /**
  * Read one detected row as a template for the rest.
  *
@@ -311,7 +319,7 @@ function expandRows(blocks) {
   if (!row?.parentElement || !seq.length) return blocks;
 
   const peers = [...row.parentElement.children].filter(
-    (c) => c.tagName === row.tagName && c.className === row.className,
+    (c) => c.tagName === row.tagName && layoutClass(c) === layoutClass(row),
   );
   if (peers.length <= blocks.length) return blocks;
 
@@ -379,6 +387,35 @@ function typeControlFor(scope) {
 }
 
 /**
+ * The option a dropdown has chosen, or "" while it is unset. Not simply its
+ * textContent: a native <select> contains every option's text, chosen or not,
+ * and some widgets keep showing their "เลือก…" prompt in the same place.
+ */
+function chosenOption(control) {
+  const node =
+    control.tagName === "SELECT"
+      ? control.value && control.selectedOptions[0]
+      : control.querySelector(".ng-value, .mat-select-value-text, .mat-mdc-select-value-text, .ui-dropdown-label");
+  const text = tidy(node?.textContent);
+  return /^(กรุณา|โปรด)?\s*เลือก/.test(text) ? "" : text;
+}
+
+/** Is the dropdown on the bond-interest option? */
+function isBondInterest(control) {
+  const shown = control.tagName === "SELECT" ? chosenOption(control) : tidy(control.textContent);
+  return optionScore(shown) >= TYPE_MIN_SCORE;
+}
+
+/** Has the user declared this row as some other kind of 40(4) income? Then it is
+ *  not ours to touch, even where the payer or an empty box would fit. The
+ *  wording has to look like one: the nearest dropdown may be an unrelated one. */
+const OTHER_INCOME = /ดอกเบี้ย|ปันผล|ผลต่าง|ส่วนแบ่ง|ผลประโยชน์|ลดทุน|เพิ่มทุน|โทเคน|คริปโท|ดิจิทัล/;
+function hasOtherIncomeType(scope) {
+  const control = typeControlFor(scope);
+  return Boolean(control && OTHER_INCOME.test(chosenOption(control)) && !isBondInterest(control));
+}
+
+/**
  * Set the income-type dropdown to the bond-interest option.
  *
  * Native <select> is set directly; ng-select and friends are driven the way a
@@ -395,7 +432,7 @@ async function chooseIncomeType(scope = document) {
     step.result = "no-control";
     return false;
   }
-  if (optionScore(tidy(control.textContent)) >= TYPE_MIN_SCORE) {
+  if (isBondInterest(control)) {
     step.result = "already-set";
     return true;
   }
@@ -449,7 +486,7 @@ async function chooseIncomeType(scope = document) {
       opt.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
     }
     await pause(300);
-    const ok = optionScore(tidy(control.textContent)) >= TYPE_MIN_SCORE;
+    const ok = isBondInterest(control);
     step.result = ok ? "picked" : "clicked-but-label-unchanged";
     step.after = tidy(control.textContent).slice(0, 70);
     return ok;

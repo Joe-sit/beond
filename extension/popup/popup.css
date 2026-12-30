@@ -65,8 +65,25 @@ header span {
 }
 
 footer {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
   margin-top: 12px;
-  text-align: center;
+}
+
+footer button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: #8a8a8a;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+footer button:hover {
+  color: #222;
 }
 
 footer a {

@@ -1,9 +1,9 @@
 // Photograph the extension for its Chrome Web Store listing.
 //
-// The store wants 1280x800 shots of the real UI. Loading an unpacked MV3
-// extension into headless Chromium is unreliable, so instead the REAL popup and
-// the REAL content script are run as ordinary page code with `chrome.storage`
-// stubbed — same markup, same CSS, same layout code, no mock UI.
+// The store wants 1280x800 shots of the real UI. The REAL popup and the REAL
+// content script are run as ordinary page code with `chrome.storage` stubbed —
+// same markup, same CSS, same layout code, no mock UI — because the packed
+// extension only draws on efiling.rd.go.th, which is not ours to photograph.
 //
 // The panel is photographed over extension/store/demo-form.html, a plain form
 // that labels itself a demo: efiling.rd.go.th cannot be scripted here, and a
@@ -20,9 +20,9 @@ mkdirSync(OUT, { recursive: true });
 
 /** The worked example shown in every shot. Real shape, invented numbers. */
 const ROWS = [
-  { issuer_name: "บมจ. บีทีเอส กรุ๊ป โฮลดิ้งส์", issuer_tax_id: "0107536000421", gross_interest: 47830.14, wht_amount: 7174.52, logo_url: null },
-  { issuer_name: "บมจ. แสนสิริ", issuer_tax_id: "0107537002460", gross_interest: 38460.0, wht_amount: 5769.0, logo_url: null },
-  { issuer_name: "บมจ. บริทาเนีย", issuer_tax_id: "0107563000371", gross_interest: 24120.55, wht_amount: 3618.08, logo_url: null },
+  { issuer_name: "บมจ. บีทีเอส กรุ๊ป โฮลดิ้งส์", issuer_tax_id: "0107536000421", gross_interest: 47830.14, wht_amount: 7174.52, logo: null },
+  { issuer_name: "บมจ. แสนสิริ", issuer_tax_id: "0107537002460", gross_interest: 38460.0, wht_amount: 5769.0, logo: null },
+  { issuer_name: "บมจ. บริทาเนีย", issuer_tax_id: "0107564000294", gross_interest: 24120.55, wht_amount: 3618.08, logo: null },
 ];
 
 /** chrome.storage.local, enough of it for the popup and the content script. */
@@ -59,20 +59,22 @@ async function panelShots() {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     // Two payers, not three: the panel caps at 70vh and scrolls, and a shot of a
   // half-cut panel reads as a broken one.
-  await page.addInitScript(stub({ beond_bond_data: ROWS.slice(0, 2) }));
+  await page.addInitScript(stub({ beond_bond_data: ROWS.slice(0, 2), beond_tax_year: 2569 }));
   await page.goto(`file://${EXT}/store/demo-form.html`);
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: auto });
   await page.addScriptTag({ content: guide });
   await page.addScriptTag({ content: conf });
   await page.addScriptTag({ content: js });
-  await page.waitForSelector("#beond-efiling-panel .beond-primary:not([disabled])");
+  // Until the boxes are found the main button is the guide, not the fill.
+  await page.waitForSelector("#beond-efiling-panel .beond-primary:text-is('กรอกเลย')");
 
   // Shot 1: every payer filled in one click, with nothing taught to the panel
   // first — the boxes are found by their Thai captions.
   await page.click("#beond-efiling-panel .beond-primary");
   // Mid-burst: the confetti is part of what a completed fill looks like.
-  await page.waitForTimeout(620);
+  await page.waitForSelector("#beond-efiling-panel .beond-primary:text('กรอกแล้ว')");
+  await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT}/01-autofill.png` });
 
   // Shot 2: teaching the panel which box is which. The fallback tools are
@@ -94,7 +96,7 @@ async function panelShots() {
 // ── 3: the toolbar popup, on a plain ground ────────────────────────────────
 async function popupShot() {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-  await page.addInitScript(stub({ beond_bond_data: ROWS, beond_synced_at: "2026-03-14T09:12:00+07:00" }));
+  await page.addInitScript(stub({ beond_bond_data: ROWS, beond_tax_year: 2569, beond_synced_at: "2027-01-14T09:12:00+07:00" }));
   await page.goto(`file://${EXT}/popup/popup.html`);
   await page.waitForSelector("#rows .row");
   // The popup is 318px wide; centre it on the canvas the store expects rather
