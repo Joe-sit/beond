@@ -9,6 +9,8 @@ import {
 import { ensureCatalog, searchLocal, type BondCandidate } from "../../lib/secApi";
 import { createBondHolding } from "../../lib/holdings";
 import { supabase } from "../../lib/supabase";
+import { useBondFrequency } from "../../hooks/useBondFrequency";
+import FrequencyPicker from "../FrequencyPicker";
 import {
   PERSONAL_ALLOWANCE,
   getAnnualIncome,
@@ -156,12 +158,13 @@ export default function OnboardingFlow({ holdingCount }: Props) {
   const rate = incomeNum > 0 ? marginalRateForIncome(Math.max(0, incomeNum - PERSONAL_ALLOWANCE)) : null;
 
   const faceNum = Number(face.replace(/[^\d]/g, ""));
+  const { freq, ask: askFreq, setFreq } = useBondFrequency(picked?.symbol ?? null, picked?.frequency ?? null);
   const bonds = holdingCount + added.length;
   const bondDone = bonds > 0;
   const incomeDone = savedIncome != null && savedIncome > 0;
 
   const addBond = async () => {
-    if (!picked || !faceNum || adding) return;
+    if (!picked || !faceNum || !freq || adding) return;
     setAdding(true);
     setAddError(null);
     try {
@@ -169,10 +172,7 @@ export default function OnboardingFlow({ holdingCount }: Props) {
       const { data: sess } = await supabase.auth.getSession();
       const userId = sess.session?.user.app_metadata?.public_user_id as string | undefined;
       if (!userId) throw new Error("ยังไม่ได้เข้าสู่ระบบ");
-      // Frequency isn't in the SEC catalog; semi-annual is the Thai corporate
-      // default and the same fallback the add-bond page uses. It's editable in
-      // the portfolio afterwards.
-      await createBondHolding(picked, faceNum, picked.frequency ?? 2, "", null, userId);
+      await createBondHolding(picked, faceNum, freq, "", null, userId);
       notifyPortfolioChanged();
       setAdded((a) => [...a, picked.symbol]);
       setPicked(null);
@@ -239,7 +239,7 @@ export default function OnboardingFlow({ holdingCount }: Props) {
   const primary =
     view === "bond"
       ? picked
-        ? { label: adding ? "กำลังเพิ่ม…" : "เพิ่มเข้าพอร์ต", act: addBond, disabled: !faceNum || adding }
+        ? { label: adding ? "กำลังเพิ่ม…" : "เพิ่มเข้าพอร์ต", act: addBond, disabled: !faceNum || !freq || adding }
         : { label: "เสร็จแล้ว", act: () => setView("hub"), disabled: false }
       : { label: saving ? "กำลังบันทึก…" : "บันทึก", act: saveIncome, disabled: !incomeNum || saving };
 
@@ -303,7 +303,7 @@ export default function OnboardingFlow({ holdingCount }: Props) {
                 )}
               </div>
 
-              {/* The one thing the catalog can't tell us. */}
+              {/* What the catalog can't tell us: the amount, and often how often it pays. */}
               {picked && (
                 <div className="mt-3 border-t border-black/5 pt-3">
                   <label className="text-sm text-ink/55" htmlFor="onboard-face">
@@ -320,6 +320,11 @@ export default function OnboardingFlow({ holdingCount }: Props) {
                       className="font-nunito min-w-0 flex-1 bg-transparent text-lg text-ink outline-none"
                     />
                   </div>
+                  {askFreq && (
+                    <div className="mt-4">
+                      <FrequencyPicker value={freq} onChange={setFreq} />
+                    </div>
+                  )}
                   {addError && <p className="mt-2 text-sm text-[#C0563B]">{addError}</p>}
                 </div>
               )}

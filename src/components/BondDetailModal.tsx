@@ -96,16 +96,16 @@ export default function BondDetailModal({ open, candidate, onClose }: Props) {
   const couponRate = detail?.couponRate ?? candidate?.couponRate ?? null;
 
   // Coupon frequency (payments/year): manual override → catalog → parsed from
-  // the coupon text → default half-yearly.
+  // the coupon text. Undefined when no source says.
   const freq =
     overrideFor(sym)?.frequency ??
     candidate?.frequency ??
-    parseFrequency(detail?.couponDesc ?? detail?.couponName) ??
-    2;
+    parseFrequency(detail?.couponDesc ?? detail?.couponName);
 
   // Interest-payment dates, shown per ฿100,000 face so the amount is meaningful.
   const schedule = useMemo(() => {
-    if (!candidate) return [];
+    // Unknown frequency → no chart rather than a made-up calendar.
+    if (!candidate || !freq) return [];
     return deriveCouponSchedule({
       issueDate: detail?.issueDate ?? candidate.issueDate,
       maturityDate: detail?.maturityDate ?? candidate.maturityDate,
@@ -126,7 +126,7 @@ export default function BondDetailModal({ open, candidate, onClose }: Props) {
   const rows: [string, React.ReactNode][] = [
     [t("company_name"), issuer],
     [t("coupon_rate"), couponRate != null ? `${couponRate}%` : detail?.couponRateText ?? "—"],
-    [t("pays_interest"), FREQ_LABEL[freq] ?? "—"],
+    [t("pays_interest"), (freq && FREQ_LABEL[freq]) || "—"],
     [t("rating"), rating || "—"],
     [t("redeem_term"), fmtTerm(detail?.termYears ?? candidate.termYears ?? null, detail?.termMonth ?? null, detail?.termDay ?? null)],
     [t("issue_date"), fmtThaiDate(detail?.issueDate ?? candidate.issueDate)],

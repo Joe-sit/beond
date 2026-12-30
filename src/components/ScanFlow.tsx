@@ -19,7 +19,9 @@ import slipArt from "../assets/review-slip.png";
 import dbdVerified from "../assets/badges/dbd-verified.svg";
 import dbdLogo from "../assets/badges/dbd-logo.svg";
 import { EMPTY_SLIP, type SlipFields } from "../lib/scanTypes";
-import { ensureCatalog, searchBonds, fetchThaibmaFeature, type BondCandidate } from "../lib/secApi";
+import { ensureCatalog, searchBonds, fetchBondDetail, fetchThaibmaFeature, type BondCandidate } from "../lib/secApi";
+import { useBondFrequency } from "../hooks/useBondFrequency";
+import FrequencyPicker from "./FrequencyPicker";
 import { createBondHolding } from "../lib/holdings";
 import { supabase } from "../lib/supabase";
 import { extractSlip, saveTaxDocument, getReviewSlip, confirmReviewedSlip, type SlipIssue } from "../lib/taxDocuments";
@@ -674,6 +676,7 @@ function ReviewStep({
   const [faceInput, setFaceInput] = useState<number>(MIN_FACE);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const { freq, ask: askFreq, setFreq } = useBondFrequency(askFace ? (fields.bond_symbol ?? null) : null);
   const autoAddAndSave = async () => {
     if (adding) return;
     if (!supabase) { setAskFace(false); onSubmit(); return; }
@@ -681,6 +684,7 @@ function ReviewStep({
       setAddError(`จำนวนเงินลงทุนขั้นต่ำ ${MIN_FACE.toLocaleString("th-TH")} บาท`);
       return;
     }
+    if (!freq) return;
     setAdding(true);
     setAddError(null);
     try {
@@ -688,24 +692,25 @@ function ReviewStep({
       const userId = sess.session?.user.app_metadata?.public_user_id as string | undefined;
       if (!userId) throw new Error("ยังไม่ได้เข้าสู่ระบบ");
       const sym = (fields.bond_symbol ?? "").toUpperCase();
-      // Enrich coupon / dates / frequency from ThaiBMA (best-effort). Issuer stays
-      // the OCR'd Thai payer name (matches the catalog naming convention).
-      const tbma = await fetchThaibmaFeature(sym);
+      // Enrich coupon / dates from the SEC, then ThaiBMA for issues the SEC omits
+      // (best-effort). Issuer stays the OCR'd Thai payer name (matches the
+      // catalog naming convention).
+      const info = (await fetchBondDetail(sym)) ?? (await fetchThaibmaFeature(sym));
       const cand: BondCandidate = {
         symbol: sym,
         nameTh: fields.payer_name ?? sym,
         nameEn: "",
-        isin: tbma?.isin ?? "",
+        isin: info?.isin ?? "",
         issuer: fields.payer_name ?? sym,
-        couponRate: tbma?.couponRate ?? null,
-        maturityDate: tbma?.maturityDate ?? null,
-        issueDate: tbma?.issueDate ?? null,
-        termYears: tbma?.termYears ?? null,
-        frequency: tbma?.frequency ?? 2,
+        couponRate: info?.couponRate ?? null,
+        maturityDate: info?.maturityDate ?? null,
+        issueDate: info?.issueDate ?? null,
+        termYears: info?.termYears ?? null,
+        frequency: freq,
         source: "manual",
       };
       const taxId = taxDigits.length === 13 ? taxDigits : null;
-      await createBondHolding(cand, faceInput, cand.frequency ?? 2, "", taxId, userId);
+      await createBondHolding(cand, faceInput, freq, "", taxId, userId);
       if (taxId) void verifyTaxId(taxId, cand.issuer, sym);
       notifyPortfolioChanged();
       setAskFace(false);
@@ -985,10 +990,15 @@ function ReviewStep({
                 className="min-w-0 flex-1 bg-transparent font-nunito text-2xl font-medium text-[#1B1C1D] outline-none"
               />
             </div>
+            {askFreq && (
+              <div className="mt-4">
+                <FrequencyPicker value={freq} onChange={setFreq} />
+              </div>
+            )}
             {addError && <p className="mt-2 text-sm text-red-600">{addError}</p>}
             <button
               onClick={autoAddAndSave}
-              disabled={adding}
+              disabled={adding || !freq}
               className="mt-5 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#2968A5] text-base font-bold text-white disabled:opacity-60"
             >
               {adding ? (

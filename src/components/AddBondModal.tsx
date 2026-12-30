@@ -9,6 +9,7 @@ import { deriveCouponSchedule } from "../lib/couponSchedule";
 import { createBondHolding } from "../lib/holdings";
 import { verifyTaxId, lookupTaxIdName, companyNamesMatch } from "../lib/verifyTaxId";
 import { overrideFor } from "../data/couponOverrides";
+import { resolveFrequency } from "../lib/bondFrequency";
 import { ratingFor } from "../data/bondRatings";
 import { notifyPortfolioChanged, useHoldings, type HoldingDetail, type TaxDoc } from "../hooks/usePortfolio";
 import { supabase, supabaseEnabled } from "../lib/supabase";
@@ -38,7 +39,8 @@ import { useT } from "../lib/i18n";
 interface CartItem {
   cand: BondCandidate;
   amount: number;
-  freq: number;
+  freq: number | null; // null → unknown so far
+  askFreq?: boolean; // no source knew it → the confirm step asks
   rating: string;
 }
 
@@ -315,14 +317,28 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
   // Before the amount step, enrich manually-added (not-in-SEC) bonds from
   // ThaiBMA by their symbol — fills company / issue date / coupon / maturity so
   // the user usually doesn't have to type anything. Best-effort: symbols not on
-  // ThaiBMA just stay blank for manual entry.
+  // ThaiBMA just stay blank for manual entry. Payment frequency is looked up for
+  // every bond that lacks one, and asked for when nobody knows it.
   async function handleContinue() {
     const manual = cart.filter((it) => it.cand.source === "manual");
-    if (manual.length === 0) {
+    const noFreq = cart.filter((it) => it.freq === null && !it.askFreq);
+    if (manual.length === 0 && noFreq.length === 0) {
       setCartStep("amount");
       return;
     }
     setContinuing(true);
+    const freqs = new Map(
+      await Promise.all(
+        noFreq.map(async (it) => [it.cand.symbol, await resolveFrequency(it.cand.symbol, it.cand.frequency)] as const),
+      ),
+    );
+    setCart((prev) =>
+      prev.map((x) => {
+        if (!freqs.has(x.cand.symbol)) return x;
+        const f = freqs.get(x.cand.symbol) ?? null;
+        return { ...x, freq: f, askFreq: f === null, cand: { ...x.cand, frequency: f } };
+      }),
+    );
     const patches = await Promise.all(
       manual.map(async (it) => {
         const f = await fetchThaibmaFeature(it.cand.symbol);
@@ -334,7 +350,6 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
         if (f.maturityDate) patch.maturityDate = f.maturityDate;
         if (f.termYears != null) patch.termYears = f.termYears;
         if (f.isin) patch.isin = f.isin;
-        if (f.frequency != null) patch.frequency = f.frequency;
         if (f.couponRate != null) patch.couponRate = f.couponRate;
         return { symbol: it.cand.symbol, patch };
       }),
@@ -759,6 +774,11 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
       setError(t("err_pick_company", { symbol: noCompany.cand.symbol }));
       return;
     }
+    const noFreq = cart.find((it) => it.freq === null);
+    if (noFreq) {
+      setError(t("err_pick_freq", { symbol: noFreq.cand.symbol }));
+      return;
+    }
     if (!supabaseEnabled || !supabase) {
       handleClose();
       onAdded();
@@ -775,7 +795,7 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
       const failed: string[] = [];
       for (const it of cart) {
         try {
-          await insertHolding(it.cand, it.amount, it.freq, it.rating, null, publicUserId);
+          await insertHolding(it.cand, it.amount, it.freq!, it.rating, null, publicUserId);
           done.push(it.cand.symbol);
         } catch (e) {
           failed.push(it.cand.symbol);
@@ -1342,6 +1362,7 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
               error={error}
               onChangeAmount={(sym, v) => setCart((prev) => prev.map((x) => (x.cand.symbol === sym ? { ...x, amount: v } : x)))}
               onChangeField={(sym, patch) => setCart((prev) => prev.map((x) => (x.cand.symbol === sym ? { ...x, cand: { ...x.cand, ...patch } } : x)))}
+              onChangeFreq={(sym, f) => setCart((prev) => prev.map((x) => (x.cand.symbol === sym ? { ...x, freq: f, cand: { ...x.cand, frequency: f } } : x)))}
               onBack={() => setCartStep("select")}
               onSave={() => saveCart()}
             />
@@ -1469,7 +1490,7 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
                                 termYears: null, frequency: null, source: "manual",
                               },
                               amount: MIN_FACE_VALUE,
-                              freq: 2,
+                              freq: null,
                               rating: "",
                             },
                           ]);
@@ -1517,7 +1538,7 @@ export default function AddBondModal({ open, onClose, onAdded, initialTerm, inli
                                       {
                                         cand: b,
                                         amount: MIN_FACE_VALUE,
-                                        freq: overrideFor(b.symbol)?.frequency ?? b.frequency ?? 2,
+                                        freq: overrideFor(b.symbol)?.frequency ?? b.frequency ?? null,
                                         rating: ratingFor(b.symbol) ?? "",
                                       },
                                     ])

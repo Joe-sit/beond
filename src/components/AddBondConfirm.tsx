@@ -10,6 +10,7 @@ import { overrideFor } from "../data/couponOverrides";
 import { ratingFor } from "../data/bondRatings";
 import { issuerName } from "../lib/issuerLogo";
 import IssuerLogo from "./IssuerLogo";
+import FrequencyPicker from "./FrequencyPicker";
 import { useT } from "../lib/i18n";
 import addingBond from "../assets/badges/adding-bond.svg";
 import unknownBond from "../assets/badges/unknown-bond.svg";
@@ -63,7 +64,8 @@ export function AnimatedBaht({ value }: { value: number }) {
 export interface ConfirmItem {
   cand: BondCandidate;
   amount: number;
-  freq: number;
+  freq: number | null;
+  askFreq?: boolean;
   rating: string;
 }
 
@@ -74,6 +76,7 @@ interface Props {
   error: string | null;
   onChangeAmount: (symbol: string, amount: number) => void;
   onChangeField: (symbol: string, patch: Partial<BondCandidate>) => void;
+  onChangeFreq: (symbol: string, freq: number) => void;
   onBack: () => void;
   onSave: () => void;
 }
@@ -88,6 +91,7 @@ export default function AddBondConfirm({
   error,
   onChangeAmount,
   onChangeField,
+  onChangeFreq,
   onBack,
   onSave,
 }: Props) {
@@ -204,6 +208,12 @@ export default function AddBondConfirm({
                             </div>
                           </div>
 
+                          {it.askFreq && (
+                            <div className="rounded-3xl bg-[rgba(30,125,235,0.05)] p-4">
+                              <FrequencyPicker value={it.freq} onChange={(f) => onChangeFreq(it.cand.symbol, f)} />
+                            </div>
+                          )}
+
                           {/* Manual (not-in-SEC) bonds: fill in the missing details */}
                           {manual && (
                             <>
@@ -302,12 +312,12 @@ export function DetailPanel({ cand }: { cand: BondCandidate }) {
   const freq =
     overrideFor(cand.symbol)?.frequency ??
     cand.frequency ??
-    parseFrequency(detail?.couponDesc ?? detail?.couponName) ??
-    2;
+    parseFrequency(detail?.couponDesc ?? detail?.couponName);
 
   const schedule = useMemo(
     () =>
-      deriveCouponSchedule({
+      // Unknown frequency → no chart rather than a made-up calendar.
+      !freq ? [] : deriveCouponSchedule({
         issueDate: detail?.issueDate ?? cand.issueDate,
         maturityDate: detail?.maturityDate ?? cand.maturityDate,
         termYears: detail?.termYears ?? cand.termYears,
@@ -321,7 +331,7 @@ export function DetailPanel({ cand }: { cand: BondCandidate }) {
   const rows: [string, React.ReactNode][] = [
     [t("company_name"), name],
     [t("coupon_rate"), couponRate != null ? `${couponRate}%` : detail?.couponRateText ?? "—"],
-    [t("pays_interest"), FREQ_LABEL[freq] ?? "—"],
+    [t("pays_interest"), (freq && FREQ_LABEL[freq]) || "—"],
     [t("rating"), rating || "—"],
     [t("redeem_term"), fmtTerm(detail?.termYears ?? cand.termYears ?? null, detail?.termMonth ?? null, detail?.termDay ?? null)],
     [t("issue_date"), fmtThaiDate(detail?.issueDate ?? cand.issueDate)],
